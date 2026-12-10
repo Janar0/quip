@@ -28,6 +28,8 @@ dependencies = [
     "python-pptx>=1.0.0",
     "ebooklib>=0.18",
     "beautifulsoup4>=4.12.0",
+    # Keep beautifulsoup4's soupsieve patched and pinned in the hashed Docker export.
+    "soupsieve>=4.0.0",
     "Pillow>=12.3.0",
     "geoip2>=4.8.0",
     "pytesseract>=0.3.0",
