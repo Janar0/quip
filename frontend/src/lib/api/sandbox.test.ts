@@ -43,7 +43,7 @@ describe('downloadSandboxFile', () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response('{}', { status: 200 }))
       .mockResolvedValueOnce(
-        new Response(new Blob(['hello']), {
+        new Response('hello', {
           status: 200,
           headers: {
             'Content-Disposition':
