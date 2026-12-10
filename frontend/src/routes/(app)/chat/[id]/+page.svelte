@@ -26,7 +26,7 @@
 
   onMount(() => {
     const timer = setInterval(() => {
-      if (chatId && $activeChat?.source === 'telegram' && !$isLoading && !$isStreaming) {
+      if (!document.hidden && chatId && $activeChat?.source === 'telegram' && !$isLoading && !$isStreaming) {
         loadChat(chatId, { background: true });
       }
     }, 4000);

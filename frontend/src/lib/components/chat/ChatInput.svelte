@@ -284,7 +284,7 @@
               {/if}
               <button
                 type="button"
-                class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-elevated border border-outline flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-500"
+                class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-elevated border border-outline flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity text-foreground hover:bg-red-500 hover:text-white"
                 onclick={() => removeAttachment(i)}
                 aria-label="Remove attachment"
               >
@@ -306,14 +306,13 @@
           bind:this={textareaEl}
           onkeydown={handleKeydown}
           onpaste={handlePaste}
-          disabled={$isStreaming}
         ></textarea>
       </div>
 
       <!-- Action bar -->
       <div class="flex items-center justify-between px-3 pb-3">
         <div class="flex items-center gap-2 min-w-0">
-          {#if $searchEnabled}
+          {#if $searchEnabled || $researchEnabled}
             <div class="quip-mode-toggle" role="group" aria-label={$t('chat.responseMode')}>
               <button
                 type="button"
@@ -324,16 +323,30 @@
               >
                 {$t('chat.mode_auto')}
               </button>
-              <button
-                type="button"
-                class="quip-mode-option {modeHint === 'search' ? 'is-active' : ''}"
-                aria-pressed={modeHint === 'search'}
-                title={$t('chat.searchModeHint')}
-                onclick={() => (modeHint = modeHint === 'search' ? 'auto' : 'search')}
-                disabled={$isStreaming}
-              >
-                {$t('chat.mode_search')}
-              </button>
+              {#if $searchEnabled}
+                <button
+                  type="button"
+                  class="quip-mode-option {modeHint === 'search' ? 'is-active' : ''}"
+                  aria-pressed={modeHint === 'search'}
+                  title={$t('chat.searchModeHint')}
+                  onclick={() => (modeHint = modeHint === 'search' ? 'auto' : 'search')}
+                  disabled={$isStreaming}
+                >
+                  {$t('chat.mode_search')}
+                </button>
+              {/if}
+              {#if $researchEnabled}
+                <button
+                  type="button"
+                  class="quip-mode-option {modeHint === 'research' ? 'is-active' : ''}"
+                  aria-pressed={modeHint === 'research'}
+                  title={$t('research.mode')}
+                  onclick={() => (modeHint = modeHint === 'research' ? 'auto' : 'research')}
+                  disabled={$isStreaming}
+                >
+                  {$t('research.mode')}
+                </button>
+              {/if}
             </div>
           {/if}
           {#if chatId && variant === 'chat'}
@@ -363,21 +376,6 @@
               <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
             </svg>
           </button>
-          {#if $researchEnabled}
-            <button
-              type="button"
-              class="ml-1 px-2.5 py-2 rounded-lg text-xs transition-colors active:scale-[0.96]"
-              style={modeHint === 'research'
-                ? 'background: var(--quip-hover); color: var(--quip-text); border: 1px solid var(--quip-glass-border-strong)'
-                : 'color: var(--quip-text-muted); border: 1px solid transparent'}
-              onclick={() => (modeHint = modeHint === 'research' ? 'auto' : 'research')}
-              aria-pressed={modeHint === 'research'}
-              disabled={$isStreaming}
-              title={$t('research.mode')}
-            >
-              {$t('research.mode')}
-            </button>
-          {/if}
           <input
             type="file"
             multiple

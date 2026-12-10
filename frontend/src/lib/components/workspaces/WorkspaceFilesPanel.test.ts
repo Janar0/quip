@@ -4,15 +4,26 @@ import { get } from 'svelte/store';
 import WorkspaceFilesPanel from './WorkspaceFilesPanel.svelte';
 import { activeDrawer } from '$lib/stores/drawer';
 
-const { fetchWorkspaceOverview } = vi.hoisted(() => ({ fetchWorkspaceOverview: vi.fn() }));
+const { fetchWorkspaceOverview, listSandboxFiles, downloadSandboxFile } = vi.hoisted(() => ({
+  fetchWorkspaceOverview: vi.fn(),
+  listSandboxFiles: vi.fn(),
+  downloadSandboxFile: vi.fn(),
+}));
 vi.mock('$lib/api/workspaces', () => ({ fetchWorkspaceOverview }));
 vi.mock('$lib/api/files', () => ({ getFileUrl: (id: string) => `/api/files/${id}` }));
+vi.mock('$lib/api/sandbox', () => ({
+  listFiles: listSandboxFiles,
+  downloadSandboxFile,
+  getFileUrl: (chatId: string, path: string) => `/api/sandbox/${chatId}/file/${encodeURIComponent(path)}`,
+}));
 
 describe('WorkspaceFilesPanel', () => {
   beforeEach(() => {
     fetchWorkspaceOverview.mockReset().mockResolvedValue({
       files: [{ id: 'file-1', filename: 'analysis.pdf', size: 1_024, embedding_status: 'completed' }],
     });
+    listSandboxFiles.mockReset().mockResolvedValue([]);
+    downloadSandboxFile.mockReset().mockResolvedValue(true);
     activeDrawer.set('files');
   });
 
@@ -39,5 +50,21 @@ describe('WorkspaceFilesPanel', () => {
 
     await waitFor(() => expect(screen.getByText('workspace.filesLoadError')).toBeTruthy());
     expect(screen.queryByText('workspace.noFiles')).toBeNull();
+  });
+
+  it('lists chat sandbox deliverables and hides temporary files when chatId is passed', async () => {
+    listSandboxFiles.mockResolvedValueOnce([
+      { name: 'notes.docx', path: 'notes.docx', size: 2048, is_dir: false },
+      { name: '_temp.txt', path: '_temp.txt', size: 64, is_dir: false },
+      { name: 'uploads', path: 'uploads', size: 0, is_dir: true },
+    ]);
+
+    render(WorkspaceFilesPanel, { workspaceId: 'workspace-1', chatId: 'chat-1' });
+
+    const sandboxLink = await screen.findByRole('link', { name: /notes\.docx/i });
+    expect(sandboxLink.getAttribute('href')).toBe('/api/sandbox/chat-1/file/notes.docx');
+    expect(screen.queryByText('_temp.txt')).toBeNull();
+    expect(screen.getByText('chat.sandboxFiles')).toBeTruthy();
+    expect(screen.getByText('workspace.savedFiles')).toBeTruthy();
   });
 });

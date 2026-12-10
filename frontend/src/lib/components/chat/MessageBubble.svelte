@@ -22,6 +22,7 @@
   import { D2, easeOut, prm } from '$lib/motion';
   import InlineArtifact from '$lib/components/artifacts/InlineArtifact.svelte';
   import ToolExecutionBlock from '$lib/components/chat/ToolExecutionBlock.svelte';
+  import ToolExecutionGroup from '$lib/components/chat/ToolExecutionGroup.svelte';
   import WidgetCard from '$lib/components/chat/WidgetCard.svelte';
   import SearchProgress from '$lib/components/chat/SearchProgress.svelte';
   import SearchImageGrid from '$lib/components/chat/SearchImageGrid.svelte';
@@ -70,6 +71,37 @@
   let hasMusicGenExecs = $derived(musicGenExecs.length > 0);
   let execById = $derived(new Map((message.toolExecutions ?? []).map((e) => [e.id, e])));
   let hasContentBlocks = $derived(!!(message.contentBlocks?.length));
+
+  const SPECIAL_TOOLS = new Set(['web_search', 'generate_music', 'generate_image', 'use_widget']);
+  type DisplayBlock =
+    | { kind: 'text'; index: number }
+    | { kind: 'special'; executionId: string }
+    | { kind: 'tool_group'; executions: NonNullable<MessageInfo['toolExecutions']> };
+
+  let groupedBlocks = $derived.by(() => {
+    const blocks = message.contentBlocks ?? [];
+    const items: DisplayBlock[] = [];
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.type === 'text') {
+        if (renderedTextBlocks[i]) items.push({ kind: 'text', index: i });
+        continue;
+      }
+      const exec = execById.get(b.executionId);
+      if (!exec) continue;
+      if (SPECIAL_TOOLS.has(exec.name)) {
+        if (!SEARCH_TOOLS.has(exec.name)) items.push({ kind: 'special', executionId: b.executionId });
+        continue;
+      }
+      const prev = items[items.length - 1];
+      if (prev?.kind === 'tool_group') {
+        prev.executions.push(exec);
+      } else {
+        items.push({ kind: 'tool_group', executions: [exec] });
+      }
+    }
+    return items;
+  });
 
   function stripMusicWidgetRefs(text: string): string {
     return text
@@ -314,87 +346,86 @@
         <SearchImageGrid images={message.searchImages!} />
       {/if}
 
+      {#snippet musicExecView(exec: NonNullable<MessageInfo['toolExecutions']>[number])}
+        {@const res = exec.result as Record<string, unknown> | undefined}
+        {#if res?.url}
+          <div class="my-2">
+            <MusicPlayer src={getGeneratedAudioUrl(res.url as string)} label={res.prompt as string ?? ''} />
+          </div>
+        {:else if exec.status === 'running'}
+          <div class="quip-activity-card my-2">
+            <div class="quip-activity-header">
+              <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
+              <span class="text-[12px] text-muted">{$t('tools.generatingMusic')}</span>
+            </div>
+          </div>
+        {/if}
+      {/snippet}
+
+      {#snippet imageExecView(exec: NonNullable<MessageInfo['toolExecutions']>[number])}
+        {@const res = exec.result as Record<string, unknown> | undefined}
+        {#if res?.hidden}
+          <!-- suppressed: image embedded elsewhere (widget/inline markdown) -->
+        {:else if res?.urls && Array.isArray(res.urls) && (res.urls as string[]).length > 0}
+          <div class="flex flex-wrap gap-2 my-2">
+            {#each res.urls as imgUrl (imgUrl)}
+              <a href={getGeneratedImageUrl(imgUrl as string)} target="_blank" rel="noopener">
+                <img src={getGeneratedImageUrl(imgUrl as string)} alt="AI generated" loading="lazy" class="rounded-xl max-w-full max-h-96 object-contain" style="border: 1px solid var(--quip-border)" />
+              </a>
+            {/each}
+          </div>
+        {:else if exec.status === 'running'}
+          <div class="quip-activity-card my-2">
+            <div class="quip-activity-header">
+              <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
+              <span class="text-[12px] text-muted">{$t('tools.generatingImage')}</span>
+            </div>
+          </div>
+        {/if}
+      {/snippet}
+
+      {#snippet widgetExecView(exec: NonNullable<MessageInfo['toolExecutions']>[number])}
+        {@const res = exec.result as Record<string, unknown> | undefined}
+        {#if res?.widget}
+          <div class="my-2">
+            <WidgetCard templateName={res.template as string ?? ''} data={res.data as Record<string, unknown> ?? {}} />
+          </div>
+        {:else if exec.status === 'running'}
+          <div class="quip-activity-card my-2">
+            <div class="quip-activity-header">
+              <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
+              <span class="text-[12px] text-muted">{$t('tools.loadingWidget')}</span>
+            </div>
+          </div>
+        {:else}
+          <div class="my-2">
+            <ToolExecutionBlock execution={exec} chatId={message.chat_id} />
+          </div>
+        {/if}
+      {/snippet}
+
       {#if isStreamingEmpty}
         <div class="typing-dots py-1">
           <span></span><span></span><span></span>
         </div>
       {:else if hasContentBlocks}
         <!-- ═══ INLINE CONTENT BLOCKS — tools/results appear in stream order ═══ -->
-        {#each message.contentBlocks! as block, i (block.type === 'tool' ? `tool-${block.executionId}` : `text-${i}`)}
-          {#if block.type === 'text'}
-            {#if renderedTextBlocks[i]}
-              <div class="prose prose-invert prose-sm max-w-none break-words" use:selectableHtml={renderedTextBlocks[i]}></div>
-            {/if}
-          {:else if block.type === 'tool'}
-            {@const exec = execById.get(block.executionId)}
+        {#each groupedBlocks as item, idx (item.kind === 'text' ? `text-${item.index}` : item.kind === 'special' ? `tool-${item.executionId}` : `group-${item.executions[0].id}-${idx}`)}
+          {#if item.kind === 'text'}
+            <div class="prose prose-invert prose-sm max-w-none break-words" use:selectableHtml={renderedTextBlocks[item.index]}></div>
+          {:else if item.kind === 'tool_group'}
+            <div class="my-2">
+              <ToolExecutionGroup executions={item.executions} chatId={message.chat_id} />
+            </div>
+          {:else}
+            {@const exec = execById.get(item.executionId)}
             {#if exec}
               {#if exec.name === 'generate_music'}
-                {@const res = exec.result as Record<string, unknown> | undefined}
-                {#if res?.url}
-                  <div class="my-2">
-                    <MusicPlayer src={getGeneratedAudioUrl(res.url as string)} label={res.prompt as string ?? ''} />
-                  </div>
-                {:else if exec.status === 'running'}
-                  <div class="flex items-center gap-2 text-sm py-1" style="color: var(--quip-text-muted)">
-                    <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M9 18V5l12-2v13"/>
-                      <circle cx="6" cy="18" r="3"/>
-                      <circle cx="18" cy="16" r="3"/>
-                    </svg>
-                    <span class="typing-dots text-[7px]">
-                      <span></span><span></span><span></span>
-                    </span>
-                  </div>
-                {/if}
+                {@render musicExecView(exec)}
               {:else if exec.name === 'generate_image'}
-                {@const res = exec.result as Record<string, unknown> | undefined}
-                {#if res?.hidden}
-                  <!-- suppressed: image embedded elsewhere (widget/inline markdown) -->
-                {:else if res?.urls && Array.isArray(res.urls) && (res.urls as string[]).length > 0}
-                  <div class="flex flex-wrap gap-2 my-2">
-                    {#each res.urls as imgUrl (imgUrl)}
-                      <a href={getGeneratedImageUrl(imgUrl as string)} target="_blank" rel="noopener">
-                        <img src={getGeneratedImageUrl(imgUrl as string)} alt="AI generated" loading="lazy" class="rounded-xl max-w-full max-h-96 object-contain" style="border: 1px solid var(--quip-border)" />
-                      </a>
-                    {/each}
-                  </div>
-                {:else if exec.status === 'running'}
-                  <div class="flex items-center gap-2 text-sm py-1" style="color: var(--quip-text-muted)">
-                    <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                      <circle cx="8.5" cy="8.5" r="1.5"/>
-                      <path d="M21 15l-5-5L5 21"/>
-                    </svg>
-                    <span class="typing-dots text-[7px]">
-                      <span></span><span></span><span></span>
-                    </span>
-                  </div>
-                {/if}
+                {@render imageExecView(exec)}
               {:else if exec.name === 'use_widget'}
-                {@const res = exec.result as Record<string, unknown> | undefined}
-                {#if res?.widget}
-                  <div class="my-2">
-                    <WidgetCard templateName={res.template as string ?? ''} data={res.data as Record<string, unknown> ?? {}} />
-                  </div>
-                {:else if exec.status === 'running'}
-                  <div class="flex items-center gap-2 text-sm py-1" style="color: var(--quip-text-muted)">
-                    <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-                      <rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
-                    </svg>
-                    <span class="typing-dots text-[7px]">
-                      <span></span><span></span><span></span>
-                    </span>
-                  </div>
-                {:else}
-                  <div class="my-1 pl-1">
-                    <ToolExecutionBlock execution={exec} chatId={message.chat_id} />
-                  </div>
-                {/if}
-              {:else if !SEARCH_TOOLS.has(exec.name)}
-                <div class="my-1 pl-1">
-                  <ToolExecutionBlock execution={exec} chatId={message.chat_id} />
-                </div>
+                {@render widgetExecView(exec)}
               {/if}
             {/if}
           {/if}
@@ -409,10 +440,8 @@
       {:else}
         <!-- ═══ LEGACY RENDERING (messages loaded from DB without contentBlocks) ═══ -->
         {#if hasSandboxExecs}
-          <div class="mb-2 space-y-0.5 pl-1">
-            {#each regularExecs as execution (execution.id)}
-              <ToolExecutionBlock {execution} chatId={message.chat_id} />
-            {/each}
+          <div class="mb-2.5">
+            <ToolExecutionGroup executions={regularExecs} chatId={message.chat_id} />
           </div>
         {/if}
         <div class="prose prose-invert prose-sm max-w-none break-words" use:selectableHtml={rendered}></div>
@@ -424,54 +453,18 @@
           </div>
         {/if}
         {#if hasWidgetExecs}
-          <div class="flex flex-col gap-3 my-3">
-            {#each widgetExecs as exec (exec.id)}<WidgetCard templateName={(exec.result as Record<string, unknown>)?.template as string ?? ''} data={(exec.result as Record<string, unknown>)?.data as Record<string, unknown> ?? {}} />{/each}
+          <div class="flex flex-col gap-1 my-2">
+            {#each widgetExecs as exec (exec.id)}{@render widgetExecView(exec)}{/each}
           </div>
         {/if}
         {#if hasImageGenExecs}
-          <div class="my-3 space-y-3">
-            {#each imageGenExecs as exec (exec.id)}
-              {@const res = exec.result as Record<string, unknown> | undefined}
-              {#if res?.hidden}
-                <!-- suppressed: image embedded elsewhere -->
-              {:else if res?.urls && Array.isArray(res.urls) && (res.urls as string[]).length > 0}
-                <div class="flex flex-wrap gap-2">
-                  {#each res.urls as imgUrl (imgUrl)}<a href={getGeneratedImageUrl(imgUrl as string)} target="_blank" rel="noopener"><img src={getGeneratedImageUrl(imgUrl as string)} alt="AI generated" class="rounded-xl max-w-full max-h-96 object-contain" style="border: 1px solid var(--quip-border)" /></a>{/each}
-                </div>
-              {:else if exec.status === 'running'}
-                <div class="flex items-center gap-2 text-sm py-1" style="color: var(--quip-text-muted)">
-                  <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-                    <circle cx="8.5" cy="8.5" r="1.5"/>
-                    <path d="M21 15l-5-5L5 21"/>
-                  </svg>
-                  <span class="typing-dots text-[7px]">
-                    <span></span><span></span><span></span>
-                  </span>
-                </div>
-              {/if}
-            {/each}
+          <div class="my-2 space-y-2">
+            {#each imageGenExecs as exec (exec.id)}{@render imageExecView(exec)}{/each}
           </div>
         {/if}
         {#if hasMusicGenExecs}
-          <div class="my-3 space-y-2">
-            {#each musicGenExecs as exec (exec.id)}
-              {@const res = exec.result as Record<string, unknown> | undefined}
-              {#if res?.url}
-                <MusicPlayer src={getGeneratedAudioUrl(res.url as string)} label={res.prompt as string ?? ''} />
-              {:else if exec.status === 'running'}
-                <div class="flex items-center gap-2 text-sm py-1" style="color: var(--quip-text-muted)">
-                  <svg class="w-3.5 h-3.5 flex-shrink-0 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 18V5l12-2v13"/>
-                    <circle cx="6" cy="18" r="3"/>
-                    <circle cx="18" cy="16" r="3"/>
-                  </svg>
-                  <span class="typing-dots text-[7px]">
-                    <span></span><span></span><span></span>
-                  </span>
-                </div>
-              {/if}
-            {/each}
+          <div class="my-2 space-y-2">
+            {#each musicGenExecs as exec (exec.id)}{@render musicExecView(exec)}{/each}
           </div>
         {/if}
       {/if}

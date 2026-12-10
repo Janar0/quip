@@ -55,7 +55,7 @@
       class="quip-chat-drawer absolute inset-y-0 right-0 z-30 flex w-full md:w-[min(380px,100%)] max-w-full flex-col"
       aria-label={$t('workspace.files')}
     >
-      <WorkspaceFilesPanel {workspaceId} />
+      <WorkspaceFilesPanel {workspaceId} {chatId} />
     </aside>
   {/if}
 </div>

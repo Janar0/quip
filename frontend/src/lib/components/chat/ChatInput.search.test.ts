@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import ChatInput from './ChatInput.svelte';
-import { activeChat, chatList, messages, researchEnabled, searchEnabled, selectedModel, setActiveChatId } from '$lib/stores/chat';
+import { activeChat, chatList, isStreaming, messages, researchEnabled, searchEnabled, selectedModel, setActiveChatId } from '$lib/stores/chat';
 import { fetchFeatures, loadChat, streamChat } from '$lib/api/chats';
 import type { UploadedFile } from '$lib/api/files';
 
@@ -19,6 +19,7 @@ describe('ChatInput search mode', () => {
 
   afterEach(() => {
     cleanup();
+    isStreaming.set(false);
     searchEnabled.set(false);
     researchEnabled.set(false);
     messages.set([]);
@@ -157,5 +158,19 @@ describe('ChatInput search mode', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'chat.sendMessage' }));
     expect(onSend).toHaveBeenCalledWith('Investigate this', [], [], 'research');
     expect(researchButton.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps textarea editable during streaming without allowing premature submit', async () => {
+    isStreaming.set(true);
+    const onSend = vi.fn();
+    render(ChatInput, { props: { onSend } });
+
+    const textbox = screen.getByRole('textbox') as HTMLTextAreaElement;
+    expect(textbox.disabled).toBe(false);
+    await fireEvent.input(textbox, { target: { value: 'Next prompt' } });
+    await fireEvent.keyDown(textbox, { key: 'Enter' });
+
+    expect(textbox.value).toBe('Next prompt');
+    expect(onSend).not.toHaveBeenCalled();
   });
 });

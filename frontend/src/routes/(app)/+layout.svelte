@@ -183,7 +183,7 @@
     };
     mql.addEventListener('change', handler);
     const chatSync = setInterval(() => {
-      if (!renamingChatId && !searchQuery) {
+      if (!document.hidden && !renamingChatId && !searchQuery) {
         loadChats().catch(() => {});
       }
     }, 8000);
@@ -294,7 +294,7 @@
               <svg class="w-4 h-4 text-muted group-hover:text-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
               {$t('nav.newChat')}
             </span>
-            <span class="text-[10px] text-subtle font-mono">Ctrl+N</span>
+            <span class="text-[10px] text-subtle font-mono">Ctrl+Shift+N</span>
           </a>
         </div>
 
@@ -402,9 +402,11 @@
                   />
                 </div>
               {:else}
+                {@const isActive = page.url.pathname === `/chat/${chat.id}`}
                 <a
                   href="/chat/{chat.id}"
-                  class="group relative flex items-center px-3 py-2 rounded-lg text-sm text-muted hover:bg-panel hover:text-foreground transition-colors"
+                  aria-current={isActive ? 'page' : undefined}
+                  class="group relative flex items-center px-3 py-2 rounded-lg text-sm transition-colors {isActive ? 'bg-elevated text-foreground font-medium' : 'text-muted hover:bg-panel hover:text-foreground'}"
                   in:fade={{ duration: D1 }}
                   ondblclick={(e) => { e.preventDefault(); startRename(chat.id, chat.title); }}
                 >
