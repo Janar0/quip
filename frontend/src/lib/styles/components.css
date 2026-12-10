@@ -117,9 +117,23 @@
   border-color: var(--quip-border-strong);
   box-shadow: inset 0 1px 0 var(--quip-glass-highlight), 0 14px 36px -20px rgba(0, 0, 0, 0.52);
 }
-.quip-home-composer:focus-within .quip-glass-strong {
+.quip-home-composer:focus-within .quip-glass-strong,
+.quip-composer-shell:focus-within {
   border-color: var(--quip-border-strong);
   box-shadow: inset 0 1px 0 var(--quip-glass-highlight), 0 0 0 1px var(--quip-glass-border-strong), 0 16px 40px -20px rgba(0, 0, 0, 0.55);
+}
+.quip-composer-textarea {
+  field-sizing: content;
+  height: auto;
+  min-block-size: 44px;
+  max-block-size: 200px;
+}
+.quip-composer-textarea:focus,
+.quip-composer-textarea:focus-visible,
+.quip-model-search-input:focus,
+.quip-model-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 /* Top header scrim — mirror of composer scrim with the fade flipped downward. */
@@ -350,7 +364,6 @@
   backdrop-filter: blur(40px) saturate(1.8);
   border: 1px solid var(--quip-glass-border-strong);
   border-radius: 16px;
-  display: flex;
   flex-direction: column;
   padding: 7px;
   width: 320px;
@@ -361,6 +374,56 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.1),
     0 30px 60px rgba(0, 0, 0, 0.6);
   z-index: 1000;
+}
+.quip-model-menu:not([popover]),
+.quip-model-menu[popover]:popover-open {
+  display: flex;
+}
+.quip-model-menu[popover] {
+  margin: 0;
+  inset: auto;
+  color: var(--quip-text);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--quip-d-2);
+  transition-timing-function: var(--quip-ease-out);
+  transition-behavior: allow-discrete;
+}
+.quip-model-menu[popover]:not(:popover-open) {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quip-model-menu[popover] {
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.quip-model-menu[popover]:popover-open {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+    @starting-style {
+      transform: translateY(-6px) scale(0.98);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-model-menu[popover] {
+    transition-duration: 0.1s;
+  }
+}
+@supports (position-area: block-end) and (anchor-name: --a) {
+  .quip-model-menu[popover] {
+    inset: auto;
+    margin: 0;
+    margin-block: 8px;
+    position-area: block-end center;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    width: min(320px, calc(100vw - 16px));
+    max-height: min(420px, calc(100dvh - 24px));
+  }
 }
 [data-theme='quip-light'] .quip-model-menu {
   background: rgba(255, 255, 255, 0.65);
@@ -594,9 +657,18 @@
 .admin-tabstrip { scrollbar-width: none; -ms-overflow-style: none; }
 .admin-tabstrip::-webkit-scrollbar { display: none; }
 
+:root {
+  interpolate-size: allow-keywords;
+  color-scheme: light dark;
+  &:has(> head > meta[name='color-scheme'][content='dark']) { color-scheme: dark; }
+  &:has(> head > meta[name='color-scheme'][content='light']) { color-scheme: light; }
+}
+[data-theme='quip-dark'] { color-scheme: dark; }
 [data-theme='quip-light'] { color-scheme: light; }
 [data-theme='quip-light'] body { color-scheme: light; }
-:focus-visible { outline: 2px solid var(--quip-link); outline-offset: 3px; }
+@layer base {
+  :focus-visible { outline: 2px solid var(--quip-link); outline-offset: 3px; }
+}
 input, textarea, select { accent-color: var(--quip-link); }
 input::placeholder, textarea::placeholder { color: var(--quip-text-muted); opacity: 1; }
 
@@ -792,5 +864,169 @@ button.quip-activity-header:hover {
 @media (prefers-reduced-motion: reduce) {
   .quip-voice-orb-active {
     animation: none;
+  }
+}
+
+/* ── Native top-layer modal dialogs ───────────────────────────────── */
+html:has(dialog:modal) {
+  overflow: hidden;
+}
+.quip-dialog {
+  margin: auto;
+  color: var(--quip-text);
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--quip-d-2);
+  transition-timing-function: var(--quip-ease-out);
+  transition-behavior: allow-discrete;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quip-dialog {
+    transform: scale(0.96);
+  }
+}
+.quip-dialog[open] {
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1);
+    @starting-style {
+      transform: scale(0.96);
+    }
+  }
+}
+.quip-dialog::backdrop {
+  background-color: transparent;
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: var(--quip-d-2);
+  transition-timing-function: var(--quip-ease-out);
+  transition-behavior: allow-discrete;
+}
+.quip-dialog[open]::backdrop {
+  background-color: var(--quip-modal-scrim);
+  backdrop-filter: blur(4px);
+  @starting-style {
+    background-color: transparent;
+    backdrop-filter: blur(0px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-dialog,
+  .quip-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
+/* ── Deferred off-screen chat messages ────────────────────────────── */
+.quip-message-deferred {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 160px;
+}
+
+/* ── Smooth intrinsic-size disclosures (Find-in-Page safe) ─────────── */
+.quip-disclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--quip-d-2) var(--quip-ease-out);
+}
+.quip-disclosure.is-open {
+  grid-template-rows: 1fr;
+}
+.quip-disclosure-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+@supports (interpolate-size: allow-keywords) {
+  .quip-disclosure {
+    display: block;
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size var(--quip-d-2) var(--quip-ease-out);
+  }
+  .quip-disclosure.is-open {
+    block-size: auto;
+  }
+  .quip-disclosure[hidden='until-found'] {
+    display: block;
+    block-size: 0;
+  }
+}
+.quip-activity-body-animate {
+  overflow: hidden;
+  transition: block-size var(--quip-d-2) var(--quip-ease-out), opacity var(--quip-d-2) var(--quip-ease-out);
+  block-size: auto;
+  opacity: 1;
+  @starting-style {
+    block-size: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-disclosure,
+  .quip-activity-body-animate {
+    transition: none;
+  }
+}
+
+/* ── Scroll-state / Observer scroll-to-bottom button ───────────────── */
+.quip-scroll-bottom-btn {
+  position: sticky;
+  bottom: 1rem;
+  left: 50%;
+  translate: -50% 8px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.375rem;
+  border-radius: 9999px;
+  background: var(--quip-bg-elevated);
+  border: 1px solid var(--quip-glass-border);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  backdrop-filter: blur(12px) saturate(1.4);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-property: opacity, translate, visibility, color;
+  transition-duration: var(--quip-d-2), var(--quip-d-2), var(--quip-d-2), var(--quip-d-1);
+  transition-timing-function: var(--quip-ease-out), var(--quip-ease-out), var(--quip-ease-out), ease;
+  transition-behavior: allow-discrete;
+}
+.quip-scroll-bottom-btn.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  translate: -50% 0;
+}
+@supports (container-type: scroll-state) {
+  .quip-message-scroller {
+    container-type: scroll-state;
+  }
+  .quip-scroll-bottom-btn.is-visible {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    translate: -50% 8px;
+  }
+  @container scroll-state(scrollable: bottom) {
+    .quip-scroll-bottom-btn {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      translate: -50% 0;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-scroll-bottom-btn {
+    transition-property: opacity, visibility;
+    transition-duration: 0.1s;
+    transition-timing-function: ease;
+    transition-behavior: allow-discrete;
+    translate: -50% 0;
   }
 }

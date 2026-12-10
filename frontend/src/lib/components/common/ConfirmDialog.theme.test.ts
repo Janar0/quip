@@ -1,22 +1,39 @@
-import { cleanup, render } from '@testing-library/svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { cwd } from 'node:process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ConfirmDialog from './ConfirmDialog.svelte';
 
-describe('ConfirmDialog theme colors', () => {
+const componentsCss = readFileSync(resolve(cwd(), 'src/lib/styles/components.css'), 'utf8');
+
+describe('ConfirmDialog native dialog & theme colors', () => {
   afterEach(cleanup);
 
-  it('uses the theme-aware scrim while keeping the dialog surface semantic', () => {
-    if (!Element.prototype.animate) {
-      Object.defineProperty(Element.prototype, 'animate', {
-        configurable: true,
-        value: () => ({ cancel() {}, finish() {}, pause() {}, play() {}, reverse() {}, finished: Promise.resolve() }),
-      });
-    }
+  it('uses a native top-layer dialog with semantic surface, closedby="any", and theme-aware backdrop', async () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
     const { container } = render(ConfirmDialog, {
-      open: true, title: 'Delete item', confirmLabel: 'Delete', onConfirm: () => {}, onCancel: () => {},
+      open: true,
+      title: 'Delete item',
+      confirmLabel: 'Delete',
+      onConfirm,
+      onCancel,
     });
 
-    expect(container.querySelector('.quip-theme-scrim')).toBeTruthy();
-    expect(container.querySelector('[role="dialog"].bg-panel')).toBeTruthy();
+    const dialog = container.querySelector('dialog.quip-dialog.bg-panel') as HTMLDialogElement | null;
+    expect(dialog).toBeTruthy();
+    expect(dialog?.getAttribute('closedby')).toBe('any');
+    expect(dialog?.hasAttribute('open')).toBe(true);
+    const labelledBy = dialog?.getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(container.querySelector(`#${labelledBy}`)?.textContent).toBe('Delete item');
+    expect(componentsCss).toMatch(/\.quip-dialog\[open\]::backdrop[\s\S]*?var\(--quip-modal-scrim\)/);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

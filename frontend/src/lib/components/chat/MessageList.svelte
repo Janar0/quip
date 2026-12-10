@@ -17,6 +17,8 @@
   } = $props();
 
   let container: HTMLDivElement;
+  let bottomSentinel: HTMLDivElement;
+  let scrollBtn = $state<HTMLButtonElement>();
   let isAtBottom = $state(true);
   let pointerSelecting = false;
   onMount(() => {
@@ -27,11 +29,36 @@
     document.addEventListener('pointerdown', startSelection);
     window.addEventListener('pointerup', endSelection);
     window.addEventListener('pointercancel', endSelection);
+
+    let observer: IntersectionObserver | undefined;
+    let listeningScroll = false;
+    if (typeof IntersectionObserver !== 'undefined' && container && bottomSentinel) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (entry) isAtBottom = entry.isIntersecting;
+        },
+        { root: container, rootMargin: '0px 0px 80px 0px', threshold: 0 },
+      );
+      observer.observe(bottomSentinel);
+    } else if (container) {
+      container.addEventListener('scroll', checkScroll, { passive: true });
+      listeningScroll = true;
+    }
+
     return () => {
       document.removeEventListener('pointerdown', startSelection);
       window.removeEventListener('pointerup', endSelection);
       window.removeEventListener('pointercancel', endSelection);
+      observer?.disconnect();
+      if (listeningScroll) container?.removeEventListener('scroll', checkScroll);
     };
+  });
+
+  $effect(() => {
+    if (isAtBottom && scrollBtn && typeof document !== 'undefined' && document.activeElement === scrollBtn) {
+      container?.focus({ preventScroll: true });
+    }
   });
 
   // Build thread from messages + selections (selections in store, shared with streamChat)
@@ -72,12 +99,15 @@
   });
 </script>
 
-<div bind:this={container} class="flex-1 min-h-0 overflow-y-auto pt-20 pb-6 relative" onscroll={checkScroll}>
+<div bind:this={container} class="quip-message-scroller flex-1 min-h-0 overflow-y-auto pt-20 pb-6 relative" tabindex="-1">
   <div class="max-w-4xl mx-auto w-full space-y-8">
     {#each thread as message, i (message.id)}
       <!--suppress svelte-garden/derived-var-used-in-key: branchDepth is stable per message id -->
       {@const depthHue = message.branchDepth > 0 ? [30, 345, 260, 150][(message.branchDepth - 1) % 4] : 0}
-      <div in:fly={{ y: 10, duration: D2, delay: Math.min(i, 4) * 40 }}>
+      <div
+        class={i < thread.length - 6 ? 'quip-message-deferred' : undefined}
+        in:fly={{ y: 10, duration: D2, delay: Math.min(i, 4) * 40 }}
+      >
         <div
           class="{message.branchDepth > 0 ? 'border-l-2' : ''}"
           style={message.branchDepth > 0
@@ -127,15 +157,18 @@
     {/each}
   </div>
 
-  {#if !isAtBottom}
-    <button
-      class="sticky bottom-4 left-1/2 -translate-x-1/2 z-10 p-1.5 rounded-full transition-all text-muted hover:text-foreground"
-      style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-glass-border); backdrop-filter: blur(12px) saturate(1.4); -webkit-backdrop-filter: blur(12px) saturate(1.4);"
-      onclick={scrollToBottom}
-      title={$t('chat.scrollToBottom')}
-      aria-label={$t('chat.scrollToBottom')}
-    >
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
-    </button>
-  {/if}
+  <div bind:this={bottomSentinel} class="h-px w-full pointer-events-none" aria-hidden="true"></div>
+
+  <button
+    type="button"
+    bind:this={scrollBtn}
+    class="quip-scroll-bottom-btn text-muted hover:text-foreground {isAtBottom ? '' : 'is-visible'}"
+    tabindex={isAtBottom ? -1 : 0}
+    aria-hidden={isAtBottom}
+    onclick={scrollToBottom}
+    title={$t('chat.scrollToBottom')}
+    aria-label={$t('chat.scrollToBottom')}
+  >
+    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 13l5 5 5-5M7 6l5 5 5-5"/></svg>
+  </button>
 </div>

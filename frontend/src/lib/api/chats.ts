@@ -327,7 +327,7 @@ export async function stopGeneration(): Promise<void> {
     context.controller.abort();
     return;
   }
-  const activeResearch = [...get(messages)].reverse().find((message) =>
+  const activeResearch = get(messages).findLast((message) =>
     message.research && isActiveResearch(message.research.status),
   );
   if (activeResearch?.research) {

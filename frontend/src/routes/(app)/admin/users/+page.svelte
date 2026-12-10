@@ -55,7 +55,7 @@
         (u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q) || u.username.toLowerCase().includes(q),
       );
     }
-    list = [...list].sort((a, b) => {
+    list = list.toSorted((a, b) => {
       const va = a[sortBy];
       const vb = b[sortBy];
       return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);

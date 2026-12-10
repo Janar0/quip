@@ -9,6 +9,7 @@
 		<link rel="manifest" href="/manifest.webmanifest" />
 		<script src="/registerSW.js" defer></script>
 		<meta name="theme-color" content="#060606" />
+		<meta name="color-scheme" content="dark" />
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -22,6 +23,7 @@
 				if (t !== 'dark' && t !== 'light') t = 'dark';
 				document.documentElement.dataset.theme = 'quip-' + t;
 				document.documentElement.classList.toggle('dark', t !== 'light');
+				document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
 				// Inline background color so the splash screen matches the theme
 				// before the CSS file loads (prevents a flash of the wrong color).
 				var bg = t === 'light' ? '#f2f2f4' : '#060606';

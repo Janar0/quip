@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ToolExecution } from '$lib/stores/sandbox';
+  import { untilFound } from '$lib/actions/until-found';
   import { t } from 'svelte-i18n';
   import ToolExecutionBlock, { formatToolLabel, parseToolArgs } from './ToolExecutionBlock.svelte';
 
@@ -18,9 +19,9 @@
   let expanded = $derived(manualExpanded ?? isError);
 
   let primaryExecution = $derived.by(() => {
-    const running = [...executions].reverse().find((e) => e.status === 'running');
+    const running = executions.findLast((e) => e.status === 'running');
     if (running) return running;
-    const nonSkill = [...executions].reverse().find((e) => e.name !== 'load_skill');
+    const nonSkill = executions.findLast((e) => e.name !== 'load_skill');
     return nonSkill ?? executions[executions.length - 1];
   });
 
@@ -71,11 +72,10 @@
     </button>
 
     <div
-      class="grid"
-      style:grid-template-rows={expanded ? '1fr' : '0fr'}
-      style:transition="grid-template-rows var(--quip-d-2) var(--quip-ease-out)"
+      class="quip-disclosure {expanded ? 'is-open' : ''}"
+      use:untilFound={{ open: expanded, onReveal: () => (manualExpanded = true) }}
     >
-      <div class="overflow-hidden">
+      <div class="quip-disclosure-inner">
         <div class="quip-activity-body">
           <div class="quip-activity-timeline space-y-0.5">
             {#each executions as execution (execution.id)}

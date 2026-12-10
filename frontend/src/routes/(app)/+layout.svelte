@@ -64,12 +64,11 @@
   let pinnedChats = $derived($chatList.filter((c) => c.pinned));
   let groupedChats = $derived.by(() => {
     const unpinned = $chatList.filter((c) => !c.pinned);
-    const groups: Record<string, typeof unpinned> = {};
-    for (const chat of unpinned) {
-      const group = getTimeGroup(chat.updated_at);
-      (groups[group] ??= []).push(chat);
-    }
-    return groupOrder.filter((g) => groups[g]?.length).map((g) => ({ group: g, chats: groups[g] }));
+    const groups = Object.groupBy(unpinned, (chat) => getTimeGroup(chat.updated_at));
+    return groupOrder.flatMap((g) => {
+      const chats = groups[g];
+      return chats?.length ? [{ group: g, chats }] : [];
+    });
   });
 
   function handleSearch() {

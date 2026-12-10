@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
+  import { untilFound } from '$lib/actions/until-found';
   import { fly, fade } from 'svelte/transition';
   import { D2, easeOut } from '$lib/motion';
   import type { ToolExecution } from '$lib/stores/sandbox';
@@ -15,6 +16,7 @@
 
   let manualExpanded = $state<boolean | null>(null);
   let expanded = $derived(manualExpanded ?? (!allDone || showSourceLinks || hasError || hasPartial));
+  let bodyOpen = $derived(expanded || !allDone);
 
   interface SearchResultItem {
     title: string;
@@ -119,68 +121,73 @@
     </svg>
   </button>
 
-  {#if expanded || !allDone}
-    <div class="quip-activity-body space-y-2">
-      <div class="quip-activity-timeline space-y-1">
-        {#each executions as exec (exec.id)}
-          <div
-            class="flex items-center gap-1.5 text-[11.5px]"
-            in:fly={{ y: 6, duration: D2, easing: easeOut }}
-            style="color: var(--quip-text-muted)"
-          >
-            {#if exec.status === 'running'}
-              <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
-            {:else if exec.status === 'error'}
-              <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            {:else}
-              <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
-            {/if}
-
-            <span class="truncate text-muted">{stepLabel(exec)}</span>
-
-            {#if exec.status !== 'running' && getResults(exec).length > 0}
-              <span class="quip-activity-badge ml-auto">{getResults(exec).length}</span>
-            {/if}
-          </div>
-        {/each}
-      </div>
-
-      {#if expanded && allDone}
-        <div class="space-y-2 pt-1" transition:fade={{ duration: D2 }}>
+  <div
+    class="quip-disclosure {bodyOpen ? 'is-open' : ''}"
+    use:untilFound={{ open: bodyOpen, onReveal: () => (manualExpanded = true) }}
+  >
+    <div class="quip-disclosure-inner">
+      <div class="quip-activity-body space-y-2">
+        <div class="quip-activity-timeline space-y-1">
           {#each executions as exec (exec.id)}
-            {#if showSourceLinks && getResults(exec).length > 0}
-              <div class="space-y-1.5">
-                {#each getResults(exec) as r}
-                  <div class="text-[11px] flex items-start gap-2 rounded-lg px-2 py-1.5" style="background: var(--quip-hover)">
-                    <img
-                      src={`https://www.google.com/s2/favicons?domain=${new URL(r.url).hostname}&sz=16`}
-                      alt=""
-                      class="w-3.5 h-3.5 mt-0.5 rounded-sm flex-shrink-0 opacity-75"
-                      loading="lazy"
-                      onerror={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
-                    />
-                    <div class="min-w-0 flex-1">
-                      <a href={r.url} target="_blank" rel="noopener" class="hover:underline font-medium block truncate" style="color: var(--quip-link)">{r.title}</a>
-                      {#if r.snippet}
-                        <p class="text-subtle mt-0.5 line-clamp-2">{r.snippet}</p>
-                      {/if}
-                    </div>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-            {#if getOutcomeText(exec, 'error')}
-              <p class="text-[11px] break-words" style="color: var(--quip-error)">{getOutcomeText(exec, 'error')}</p>
-            {/if}
-            {#if getOutcomeText(exec, 'warning')}
-              <p class="text-[11px] break-words" style="color: var(--quip-warning)">{getOutcomeText(exec, 'warning')}</p>
-            {/if}
-            {#if getOutcomeText(exec, 'message')}
-              <p class="text-[11px] break-words text-subtle">{getOutcomeText(exec, 'message')}</p>
-            {/if}
+            <div
+              class="flex items-center gap-1.5 text-[11.5px]"
+              in:fly={{ y: 6, duration: D2, easing: easeOut }}
+              style="color: var(--quip-text-muted)"
+            >
+              {#if exec.status === 'running'}
+                <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
+              {:else if exec.status === 'error'}
+                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+              {:else}
+                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+              {/if}
+
+              <span class="truncate text-muted">{stepLabel(exec)}</span>
+
+              {#if exec.status !== 'running' && getResults(exec).length > 0}
+                <span class="quip-activity-badge ml-auto">{getResults(exec).length}</span>
+              {/if}
+            </div>
           {/each}
         </div>
-      {/if}
+
+        {#if expanded && allDone}
+          <div class="space-y-2 pt-1" transition:fade={{ duration: D2 }}>
+            {#each executions as exec (exec.id)}
+              {#if showSourceLinks && getResults(exec).length > 0}
+                <div class="space-y-1.5">
+                  {#each getResults(exec) as r}
+                    <div class="text-[11px] flex items-start gap-2 rounded-lg px-2 py-1.5" style="background: var(--quip-hover)">
+                      <img
+                        src={`https://www.google.com/s2/favicons?domain=${new URL(r.url).hostname}&sz=16`}
+                        alt=""
+                        class="w-3.5 h-3.5 mt-0.5 rounded-sm flex-shrink-0 opacity-75"
+                        loading="lazy"
+                        onerror={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                      />
+                      <div class="min-w-0 flex-1">
+                        <a href={r.url} target="_blank" rel="noopener" class="hover:underline font-medium block truncate" style="color: var(--quip-link)">{r.title}</a>
+                        {#if r.snippet}
+                          <p class="text-subtle mt-0.5 line-clamp-2">{r.snippet}</p>
+                        {/if}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+              {#if getOutcomeText(exec, 'error')}
+                <p class="text-[11px] break-words" style="color: var(--quip-error)">{getOutcomeText(exec, 'error')}</p>
+              {/if}
+              {#if getOutcomeText(exec, 'warning')}
+                <p class="text-[11px] break-words" style="color: var(--quip-warning)">{getOutcomeText(exec, 'warning')}</p>
+              {/if}
+              {#if getOutcomeText(exec, 'message')}
+                <p class="text-[11px] break-words text-subtle">{getOutcomeText(exec, 'message')}</p>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
-  {/if}
+  </div>
 </div>

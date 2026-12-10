@@ -1,5 +1,6 @@
 <script lang="ts">
   import { selectableHtml } from '$lib/actions/selectable-html';
+  import { untilFound } from '$lib/actions/until-found';
   import { t } from 'svelte-i18n';
   import { isStreaming } from '$lib/stores/chat';
 
@@ -48,11 +49,10 @@
   </button>
 
   <div
-    class="grid"
-    style:grid-template-rows={open ? '1fr' : '0fr'}
-    style:transition="grid-template-rows var(--quip-d-2) var(--quip-ease-out)"
+    class="quip-disclosure {open ? 'is-open' : ''}"
+    use:untilFound={{ open, onReveal: () => (open = true) }}
   >
-    <div class="overflow-hidden">
+    <div class="quip-disclosure-inner">
       <div class="quip-activity-body">
         <div class="text-sm break-words prose prose-invert prose-sm max-w-none text-muted" use:selectableHtml={html}></div>
       </div>

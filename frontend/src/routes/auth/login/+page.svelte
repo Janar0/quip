@@ -72,12 +72,12 @@
     <form onsubmit={handleSubmit} class="space-y-4">
       <label class="label">
         <span>{$t('auth.email')}</span>
-        <input type="email" class="input" bind:value={email} required />
+        <input type="email" class="input" bind:value={email} autocomplete="email" required />
       </label>
 
       <label class="label">
         <span>{$t('auth.password')}</span>
-        <input type="password" class="input" bind:value={password} required />
+        <input type="password" class="input" bind:value={password} autocomplete="current-password" required />
       </label>
 
       <button type="submit" class="btn preset-filled-primary-500 w-full" disabled={loading}>

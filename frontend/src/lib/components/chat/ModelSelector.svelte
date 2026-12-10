@@ -1,10 +1,22 @@
+<script module lang="ts">
+  let nextAnchorId = 0;
+</script>
+
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
   import { selectedModel, setDefaultModel } from '$lib/stores/chat';
   import { modelList, modelsLoaded, adminDefaultModel, type ModelItem } from '$lib/stores/models';
-  import { fly, fade } from 'svelte/transition';
+  import { fly } from 'svelte/transition';
   import { D2 } from '$lib/motion';
+
+  const anchorName = `--quip-model-anchor-${++nextAnchorId}`;
+  const supportsPopover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
+  const supportsAnchor =
+    supportsPopover &&
+    typeof CSS !== 'undefined' &&
+    !!CSS.supports?.('position-area', 'block-end') &&
+    !!CSS.supports?.('anchor-name', '--a');
 
   let { variant = 'pill' }: { variant?: 'pill' | 'picker' } = $props();
 
@@ -41,12 +53,10 @@
   let isDefault = $derived(localStorage.getItem('default_model') === $selectedModel);
 
   let grouped = $derived.by(() => {
-    const groups: Record<string, ModelItem[]> = {};
-    for (const m of models) {
-      const provider = m.id.split('/')[0] ?? 'other';
-      (groups[provider] ??= []).push(m);
-    }
-    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
+    const groups = Object.groupBy(models, (m) => m.id.split('/')[0] ?? 'other');
+    return Object.entries(groups)
+      .map(([k, v]) => [k, v ?? []] as [string, ModelItem[]])
+      .sort(([a], [b]) => a.localeCompare(b));
   });
 
   let filteredGrouped = $derived.by(() => {
@@ -149,10 +159,30 @@
   function pick(id: string) {
     $selectedModel = id;
     searchQuery = '';
-    open = false;
+    if (supportsPopover && menuEl) {
+      menuEl.hidePopover();
+    } else {
+      open = false;
+    }
+  }
+
+  function handlePopoverToggle(event: Event) {
+    const newState = (event as ToggleEvent).newState;
+    open = newState === 'open';
+    if (open && !supportsAnchor) placeMenu();
   }
 
   function toggleMenu() {
+    if (supportsPopover && menuEl) {
+      if (open) {
+        menuEl.hidePopover();
+      } else {
+        searchQuery = '';
+        if (!supportsAnchor) placeMenu();
+        menuEl.showPopover();
+      }
+      return;
+    }
     if (open) {
       open = false;
       return;
@@ -174,7 +204,7 @@
   });
 
   $effect(() => {
-    if (!open) return;
+    if (!open || supportsAnchor) return;
     placeMenu();
     function onDocClick(e: MouseEvent) {
       const t = e.target as Node;
@@ -188,18 +218,62 @@
       if (e.key === 'Escape') open = false;
     }
     function onResize() { placeMenu(); }
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKey);
+    if (!supportsPopover) {
+      document.addEventListener('mousedown', onDocClick);
+      document.addEventListener('keydown', onKey);
+    }
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onResize, true);
     return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKey);
+      if (!supportsPopover) {
+        document.removeEventListener('mousedown', onDocClick);
+        document.removeEventListener('keydown', onKey);
+      }
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onResize, true);
     };
   });
 </script>
+
+{#snippet menuContent()}
+  <label class="quip-model-search">
+    <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input
+      type="search"
+      class="quip-model-search-input"
+      bind:value={searchQuery}
+      placeholder={$t('models.search')}
+      aria-label={$t('models.search')}
+    />
+  </label>
+  <p class="quip-model-next-response">{$t('models.nextResponse')}</p>
+  <div class="quip-model-list" role="listbox" aria-label={$t('models.search')}>
+    {#if filteredGrouped.length === 0}
+      <p class="quip-model-empty" role="status">{$t('models.noSearchResults')}</p>
+    {:else}
+      {#each filteredGrouped as [p, items]}
+        <div role="group" aria-label={p}>
+          <div class="group-lbl">{p.charAt(0).toUpperCase() + p.slice(1)}</div>
+          {#each items as m (m.id)}
+            <button
+              type="button"
+              class="opt {m.id === $selectedModel ? 'sel' : ''}"
+              role="option"
+              aria-selected={m.id === $selectedModel}
+              onclick={() => pick(m.id)}
+            >
+              <span class="l">
+                <span class="name">{shortName(m)}</span>
+                <span class="meta">{fmtCtx(m.context_length)}</span>
+              </span>
+              <svg class="check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+            </button>
+          {/each}
+        </div>
+      {/each}
+    {/if}
+  </div>
+{/snippet}
 
 <div class="flex items-center gap-2" bind:this={rootEl}>
   {#if !loaded && models.length === 0}
@@ -213,6 +287,7 @@
         type="button"
         class="quip-model-picker"
         bind:this={triggerEl}
+        style={supportsAnchor ? `anchor-name: ${anchorName};` : undefined}
         onclick={toggleMenu}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -237,6 +312,7 @@
         type="button"
         class="quip-model-pill"
         bind:this={triggerEl}
+        style={supportsAnchor ? `anchor-name: ${anchorName};` : undefined}
         onclick={toggleMenu}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -266,7 +342,21 @@
     {/if}
   {/if}
 
-  {#if open}
+  {#if supportsPopover}
+    <div
+      class="quip-model-menu"
+      popover="auto"
+      bind:this={menuEl}
+      style={supportsAnchor ? `position-anchor: ${anchorName};` : menuStyle}
+      role="dialog"
+      aria-label={$t('models.search')}
+      ontoggle={handlePopoverToggle}
+    >
+      {#if open}
+        {@render menuContent()}
+      {/if}
+    </div>
+  {:else if open}
     <div
       class="quip-model-menu"
       bind:this={menuEl}
@@ -276,43 +366,7 @@
       use:portal
       transition:fly={{ y: -10, duration: D2 }}
     >
-      <label class="quip-model-search">
-        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-        <input
-          type="search"
-          class="quip-model-search-input"
-          bind:value={searchQuery}
-          placeholder={$t('models.search')}
-          aria-label={$t('models.search')}
-        />
-      </label>
-      <p class="quip-model-next-response">{$t('models.nextResponse')}</p>
-      <div class="quip-model-list" role="listbox" aria-label={$t('models.search')}>
-        {#if filteredGrouped.length === 0}
-          <p class="quip-model-empty" role="status">{$t('models.noSearchResults')}</p>
-        {:else}
-          {#each filteredGrouped as [p, items]}
-            <div role="group" aria-label={p}>
-              <div class="group-lbl">{p.charAt(0).toUpperCase() + p.slice(1)}</div>
-              {#each items as m (m.id)}
-                <button
-                  type="button"
-                  class="opt {m.id === $selectedModel ? 'sel' : ''}"
-                  role="option"
-                  aria-selected={m.id === $selectedModel}
-                  onclick={() => pick(m.id)}
-                >
-                  <span class="l">
-                    <span class="name">{shortName(m)}</span>
-                    <span class="meta">{fmtCtx(m.context_length)}</span>
-                  </span>
-                  <svg class="check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
-                </button>
-              {/each}
-            </div>
-          {/each}
-        {/if}
-      </div>
+      {@render menuContent()}
     </div>
   {/if}
 </div>

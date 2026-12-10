@@ -58,6 +58,7 @@
 
 <script lang="ts">
   import { downloadSandboxFile, getFileUrl } from '$lib/api/sandbox';
+  import { untilFound } from '$lib/actions/until-found';
   import type { ToolExecution } from '$lib/stores/sandbox';
   import { getHljs, hljsLoaded } from '$lib/utils/markdown';
   import { t } from 'svelte-i18n';
@@ -199,11 +200,10 @@
     </button>
 
     <div
-      class="grid"
-      style:grid-template-rows={expanded ? '1fr' : '0fr'}
-      style:transition="grid-template-rows var(--quip-d-2) var(--quip-ease-out)"
+      class="quip-disclosure {expanded ? 'is-open' : ''}"
+      use:untilFound={{ open: expanded, onReveal: () => (expanded = true) }}
     >
-      <div class="overflow-hidden">
+      <div class="quip-disclosure-inner">
         <div class="{embedded ? 'pt-1 pb-1.5 pl-5' : 'quip-activity-body'}">
           {@render detailsBody()}
         </div>

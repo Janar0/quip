@@ -87,17 +87,17 @@
 
       <label class="label">
         <span>{$t('auth.username')}</span>
-        <input type="text" class="input" bind:value={username} required />
+        <input type="text" class="input" bind:value={username} autocomplete="username" required />
       </label>
 
       <label class="label">
         <span>{$t('auth.email')}</span>
-        <input type="email" class="input" bind:value={email} required />
+        <input type="email" class="input" bind:value={email} autocomplete="email" required />
       </label>
 
       <label class="label">
         <span>{$t('auth.password')}</span>
-        <input type="password" class="input" bind:value={password} required minlength="8" />
+        <input type="password" class="input" bind:value={password} autocomplete="new-password" required minlength="8" />
       </label>
 
       <button type="submit" class="btn preset-filled-primary-500 w-full" disabled={loading}>

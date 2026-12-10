@@ -49,13 +49,14 @@
     };
   });
 
-  // Auto-resize textarea
+  // Auto-resize textarea (fallback when CSS field-sizing: content is unsupported)
   $effect(() => {
+    void text;
+    if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
     if (textareaEl) {
       textareaEl.style.height = 'auto';
       textareaEl.style.height = Math.min(textareaEl.scrollHeight, 200) + 'px';
     }
-    void text;
   });
 
   function isImageFile(file: File): boolean {
@@ -247,7 +248,7 @@
   aria-label="Chat input"
 >
   <div class="max-w-4xl mx-auto">
-    <div class="quip-glass-strong rounded-[20px]">
+    <div class="quip-glass-strong quip-composer-shell rounded-[20px]">
       <!-- Attachment preview strip -->
       {#if attachedFiles.length > 0}
         <div class="flex gap-2 px-4 pt-3 pb-1 overflow-x-auto">
@@ -299,7 +300,7 @@
       <div class="px-4 pt-3 pb-2">
         <textarea
           id="chat-input"
-          class="w-full min-h-[44px] max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-relaxed"
+          class="quip-composer-textarea w-full min-h-[44px] max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-relaxed"
           style="color: var(--quip-text); --tw-placeholder-opacity: 1"
           placeholder={isDragOver ? $t('chat.dropFiles') : (variant === 'chat' ? $t('chat.replyPlaceholder') : $t('home.startChat'))}
           bind:value={text}

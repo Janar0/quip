@@ -92,7 +92,7 @@
   </div>
 
   {#if showTimeline || errors.length > 0 || truncated}
-    <div class="quip-activity-body space-y-2">
+    <div class="quip-activity-body quip-activity-body-animate space-y-2">
       {#if showTimeline && history.length > 0}
         <div class="quip-activity-timeline space-y-1">
           {#each history as step, i}

@@ -74,7 +74,7 @@ export class RakazoBridge implements RakazoVoice {
     this.waitMs = options.waitMs ?? 45_000;
     this.pollMs = options.pollMs ?? 2_000;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 20_000;
-    this.ready = new Promise((resolve) => (this.markReady = resolve));
+    ({ promise: this.ready, resolve: this.markReady } = Promise.withResolvers<void>());
     this.frame = document.createElement('iframe');
     this.frame.hidden = true;
     this.frame.src = `${url}/quip/bridge`;
