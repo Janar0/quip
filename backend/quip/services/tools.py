@@ -397,6 +397,8 @@ async def execute_tool_call(
             skill = get_skill(name)
             if not skill or not skill.enabled or skill.is_internal:
                 return json.dumps({"error": f"unknown skill: {name}"})
+            if name == "sandbox" and not getattr(manager, "available", True):
+                return json.dumps({"error": "sandbox is currently unavailable"})
             if loaded_skills is not None:
                 loaded_skills.add(name)
             result = {"skill": skill.id, "instructions": skill.prompt_instructions}
@@ -517,9 +519,12 @@ async def execute_tool_call(
             )
 
         elif tool_name == "sandbox_write_file":
+            raw_path = (args.get("path") or "").strip().lstrip("/")
+            if not raw_path:
+                return json.dumps({"error": "missing file path"})
             content = args.get("content", "")
-            await manager.write_file(sandbox, chat_id, args["path"], content.encode())
-            return json.dumps({"status": "ok", "path": args["path"]})
+            await manager.write_file(sandbox, chat_id, raw_path, content.encode())
+            return json.dumps({"status": "ok", "path": raw_path, "files_created": [raw_path]})
 
         elif tool_name == "sandbox_read_file":
             data = await manager.read_file(sandbox, chat_id, args["path"])

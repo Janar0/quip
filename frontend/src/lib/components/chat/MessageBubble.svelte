@@ -95,7 +95,8 @@
       const created = (exec.result as Record<string, unknown> | undefined)?.files_created as string[] | undefined;
       if (created) {
         for (const f of created) {
-          if (!files.includes(f) && !_TEMP_FILE_RE.test(f)) files.push(f);
+          const basename = f.split('/').pop() ?? f;
+          if (!files.includes(f) && !_TEMP_FILE_RE.test(basename)) files.push(f);
         }
       }
     }

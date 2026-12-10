@@ -1,5 +1,6 @@
 import { Marked, type Tokens } from 'marked';
 import { writable } from 'svelte/store';
+import { getFileUrl, normalizeSandboxPath } from '$lib/api/sandbox';
 
 const marked = new Marked({
   breaks: true,
@@ -59,13 +60,14 @@ renderer.html = function ({ text }: { text: string }) {
   return escapeHtml(text);
 };
 
-// Intercept sandbox:/ links and turn them into real API download URLs
+// Intercept sandbox: links and turn them into real API download URLs
 renderer.link = function ({ href, tokens }: Tokens.Link) {
   const text = this.parser.parseInline(tokens);
-  if (href?.startsWith('sandbox:/')) {
-    const filename = href.slice('sandbox:/'.length).replace(/^\/+/, '');
-    const url = `/api/sandbox/${encodeURIComponent(_chatId)}/file/${encodeURIComponent(filename)}`;
-    return `<a href="${url}" target="_blank" rel="noopener" class="prose-link">${text}</a>`;
+  if (href && /^sandbox:/i.test(href.trim())) {
+    const normalized = normalizeSandboxPath(href, _chatId);
+    if (!_chatId || !normalized) return text;
+    const url = getFileUrl(_chatId, normalized);
+    return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="prose-link" data-sandbox-chat="${escapeHtml(_chatId)}" data-sandbox-path="${escapeHtml(normalized)}">${text}</a>`;
   }
   const safe = href ? safeUrl(href) : null;
   if (!safe) return text;

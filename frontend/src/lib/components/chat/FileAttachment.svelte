@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { downloadSandboxFile, getFileUrl } from '$lib/api/sandbox';
+  import { t } from 'svelte-i18n';
+  import { toast } from 'svelte-sonner';
+
   let { filename, chatId }: { filename: string; chatId: string } = $props();
 
   let ext = $derived(filename.split('.').pop()?.toUpperCase() ?? '');
@@ -36,13 +40,22 @@
   });
 
   function getDownloadUrl(): string {
-    return `/api/sandbox/${chatId}/file/${encodeURIComponent(filename)}`;
+    return getFileUrl(chatId, filename);
+  }
+
+  async function handleDownload(e: MouseEvent): Promise<void> {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const ok = await downloadSandboxFile(chatId, filename, filename.split('/').pop() ?? filename);
+    if (!ok) toast.error($t('common.error'));
   }
 </script>
 
 <a
   href={getDownloadUrl()}
   target="_blank"
+  rel="noopener"
+  onclick={handleDownload}
   class="flex items-center gap-3 rounded-xl border border-outline bg-panel/30 hover:bg-elevated/50 transition-colors p-3 my-1.5 max-w-sm"
 >
   <!-- File icon -->

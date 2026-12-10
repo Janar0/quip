@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { downloadSandboxFile, getFileUrl } from '$lib/api/sandbox';
   import type { ToolExecution } from '$lib/stores/sandbox';
   import { getHljs, hljsLoaded } from '$lib/utils/markdown';
   import { t } from 'svelte-i18n';
+  import { toast } from 'svelte-sonner';
 
   let { execution, chatId }: { execution: ToolExecution; chatId: string } = $props();
 
@@ -59,8 +61,15 @@
     isRunning ? 'var(--quip-text-muted)' : isError ? 'var(--quip-error)' : isSuccess ? 'var(--quip-success)' : 'var(--quip-text-muted)'
   );
 
-  function getFileUrl(path: string): string {
-    return `/api/sandbox/${chatId}/file/${encodeURIComponent(path)}`;
+  function fileHref(path: string): string {
+    return getFileUrl(chatId, path);
+  }
+
+  async function handleFileDownload(e: MouseEvent, path: string): Promise<void> {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const ok = await downloadSandboxFile(chatId, path);
+    if (!ok) toast.error($t('common.error'));
   }
 </script>
 
@@ -146,8 +155,10 @@
         <div class="mt-0.5 flex flex-wrap gap-1.5">
           {#each (r!.files_created as string[]) as file}
             <a
-              href={getFileUrl(file)}
+              href={fileHref(file)}
               target="_blank"
+              rel="noopener"
+              onclick={(e) => handleFileDownload(e, file)}
               class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-mono transition-colors"
               style="background: var(--quip-bg-raised); color: var(--quip-text-dim); border: 1px solid var(--quip-border)"
             >

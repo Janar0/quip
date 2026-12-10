@@ -395,7 +395,14 @@ class SandboxManager:
             finally:
                 await self._exec(sandbox, f"rm -f {shlex.quote(script_path)}")
 
-        new_files = [f for f in after if f not in before and f != script_name]
+        if isinstance(before, dict) and isinstance(after, dict):
+            new_files = sorted(
+                path
+                for path, sig in after.items()
+                if path != script_name and (path not in before or before[path] != sig)
+            )
+        else:
+            new_files = sorted(f for f in after if f not in before and f != script_name)
 
         return ExecutionResult(
             stdout=result["stdout"],
@@ -494,6 +501,11 @@ class SandboxManager:
     async def write_file(self, sandbox: Sandbox, chat_id: str, path: str, content: bytes) -> None:
         """Write a file to the sandbox."""
         full_path = _validate_path(chat_id, path)
+        parent = posixpath.dirname(full_path)
+        if parent != f"/workspace/{chat_id}":
+            res = await self._exec(sandbox, f"mkdir -p {shlex.quote(parent)}")
+            if res.get("exit_code", 0) != 0:
+                raise RuntimeError(res.get("stderr") or f"Unable to create directory: {parent}")
         await self._write_file_raw(sandbox, full_path, content)
 
     async def copy_host_file(
@@ -796,9 +808,28 @@ class SandboxManager:
         buf.seek(0)
         container.put_archive(dirname, buf)
 
-    async def _list_raw(self, sandbox: Sandbox, workdir: str) -> set[str]:
-        result = await self._exec(sandbox, f"ls -1 {workdir}")
-        return set(result["stdout"].strip().split("\n")) if result["stdout"].strip() else set()
+    async def _list_raw(self, sandbox: Sandbox, workdir: str) -> dict[str, tuple[str, str]]:
+        quoted = shlex.quote(workdir)
+        result = await self._exec(
+            sandbox,
+            f"cd {quoted} 2>/dev/null || exit 0; "
+            "find . -type f ! -name '_run-*' -printf '%s\\t%T@\\t%P\\n' 2>/dev/null "
+            "|| ls -1",
+        )
+        entries: dict[str, tuple[str, str]] = {}
+        for line in (result.get("stdout") or "").splitlines():
+            if not line:
+                continue
+            parts = line.split("\t", 2)
+            if len(parts) == 3:
+                size, mtime, rel = parts
+                if rel and not rel.startswith("_run-"):
+                    entries[rel] = (size, mtime)
+            else:
+                name = line.strip()
+                if name and not name.startswith("_run-"):
+                    entries[name] = ("", "")
+        return entries
 
     async def _connect_install_network(self, sandbox: Sandbox) -> None:
         await asyncio.to_thread(self._connect_network_sync, sandbox)

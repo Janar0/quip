@@ -71,7 +71,9 @@ class PromptBuilder:
                 "The `load_skill` tool is always available — use it to get detailed instructions "
                 "for any skill. "
             )
-            gated_capabilities = ["sandbox", "image_generation", "music_generation"]
+            gated_capabilities = ["image_generation", "music_generation"]
+            if sandbox_available:
+                gated_capabilities.insert(0, "sandbox")
             if search_enabled:
                 gated_capabilities.insert(0, "web_search")
             role += (
@@ -100,6 +102,21 @@ class PromptBuilder:
             parts.append(
                 "Web search is disabled for this request. Do not claim or imply that you searched "
                 "the web or verified current information."
+            )
+
+        if sandbox_available:
+            file_rule = (
+                "When the user asks to create or export a downloadable file (docx, pdf, xlsx, pptx, "
+                "csv, txt, md, etc.), use the `sandbox` skill"
+                + (" (call `load_skill('sandbox')` first)" if tool_gating_enabled else "")
+                + " to generate the actual file in the workspace. Never fabricate `sandbox:/` or "
+                "`/mnt/data/` download links for files you did not actually create with a tool."
+            )
+            parts.append(file_rule)
+        else:
+            parts.append(
+                "Sandbox file execution is unavailable for this request. Do not claim you created "
+                "a downloadable file and never output `sandbox:/` or `/mnt/data/` download links."
             )
 
         rt_lines = [f"Current date: {datetime.now(UTC).date().isoformat()}."]

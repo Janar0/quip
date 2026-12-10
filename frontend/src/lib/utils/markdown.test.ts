@@ -56,3 +56,40 @@ it('keeps untrusted math commands from creating active links', async () => {
   expect(el.querySelector('.katex')).not.toBeNull();
   expect(el.querySelector('a, script, [onclick], [onerror]')).toBeNull();
 });
+
+it('normalizes sandbox links across mnt/data, workspace, nested paths, and percent encoding', () => {
+  const html = renderMarkdown(
+    [
+      '[A](sandbox:/mnt/data/report.docx)',
+      '[B](sandbox:/mnt/data/%D0%9F%D0%BE%D0%B4%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0%20%D0%BA%20%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B9.docx)',
+      '[C](sandbox:/workspace/chat-123/sub/file.pdf)',
+      '[D](sandbox:/data/output.csv)',
+      '[Empty](sandbox:/)',
+    ].join('\n'),
+    [],
+    'chat-123',
+  );
+  const el = document.createElement('div');
+  el.innerHTML = html;
+
+  const links = Array.from(el.querySelectorAll('a'));
+  expect(links).toHaveLength(4);
+  expect(links[0].getAttribute('href')).toBe('/api/sandbox/chat-123/file/report.docx');
+  expect(links[0].dataset.sandboxChat).toBe('chat-123');
+  expect(links[0].dataset.sandboxPath).toBe('report.docx');
+
+  expect(links[1].getAttribute('href')).toBe(
+    '/api/sandbox/chat-123/file/%D0%9F%D0%BE%D0%B4%D0%B3%D0%BE%D1%82%D0%BE%D0%B2%D0%BA%D0%B0%20%D0%BA%20%D0%BA%D0%BE%D0%BD%D1%82%D1%80%D0%BE%D0%BB%D1%8C%D0%BD%D0%BE%D0%B9.docx',
+  );
+  expect(links[1].getAttribute('href')).not.toContain('%2520');
+
+  expect(links[2].getAttribute('href')).toBe('/api/sandbox/chat-123/file/sub/file.pdf');
+  expect(links[3].getAttribute('href')).toBe('/api/sandbox/chat-123/file/data/output.csv');
+  expect(el.textContent).toContain('Empty');
+});
+
+it('renders sandbox links as plain text when chatId is missing', () => {
+  const el = dom('[Download](sandbox:/report.docx)');
+  expect(el.querySelector('a')).toBeNull();
+  expect(el.textContent).toContain('Download');
+});
