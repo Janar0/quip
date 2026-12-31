@@ -329,3 +329,70 @@ async def test_features_expose_the_rakazo_address_only_when_enabled(client, db_s
     assert (await client.get("/api/models/features", headers=headers)).json()["rakazo_url"] == RAKAZO
     monkeypatch.delenv("RAKAZO_OIDC_CLIENT_SECRET")
     assert (await client.get("/api/models/features", headers=headers)).json()["rakazo_url"] == ""
+
+
+async def test_open_historia_client_works_independently_and_includes_role_claim(client, db_session, monkeypatch):
+    oh_url = "https://historia.example.test"
+    oh_redirect = f"{oh_url}/api/auth/oidc/callback"
+    oh_secret = "h" * 40
+    monkeypatch.delenv("RAKAZO_URL")
+    monkeypatch.delenv("RAKAZO_OIDC_CLIENT_SECRET")
+    monkeypatch.setenv("OPEN_HISTORIA_URL", oh_url)
+    monkeypatch.setenv("OPEN_HISTORIA_OIDC_CLIENT_SECRET", oh_secret)
+
+    user, headers = await make_user(db_session, role="admin")
+    code = await get_code(
+        client,
+        headers,
+        client_id=oidc.OPEN_HISTORIA_CLIENT_ID,
+        redirect_uri=oh_redirect,
+    )
+    tokens = await client.post(
+        "/api/oidc/token",
+        data=token_form(
+            code,
+            client_id=oidc.OPEN_HISTORIA_CLIENT_ID,
+            client_secret=oh_secret,
+            redirect_uri=oh_redirect,
+        ),
+    )
+    assert tokens.status_code == 200
+    body = tokens.json()
+    keys = (await client.get("/api/oidc/jwks")).json()["keys"]
+    public_key = jwt.algorithms.RSAAlgorithm.from_jwk(keys[0])
+    claims = jwt.decode(
+        body["id_token"],
+        public_key,
+        algorithms=["RS256"],
+        audience=oidc.OPEN_HISTORIA_CLIENT_ID,
+        issuer=ISSUER,
+    )
+    assert claims["sub"] == str(user.id)
+    assert claims["preferred_username"] == user.username
+    assert claims["role"] == "admin"
+
+    userinfo = await client.get("/api/oidc/userinfo", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert userinfo.status_code == 200
+    assert userinfo.json()["role"] == "admin"
+
+
+async def test_one_clients_code_cannot_be_redeemed_by_another_client(client, db_session, monkeypatch):
+    oh_url = "https://historia.example.test"
+    oh_redirect = f"{oh_url}/api/auth/oidc/callback"
+    oh_secret = "h" * 40
+    monkeypatch.setenv("OPEN_HISTORIA_URL", oh_url)
+    monkeypatch.setenv("OPEN_HISTORIA_OIDC_CLIENT_SECRET", oh_secret)
+
+    _, headers = await make_user(db_session)
+    code = await get_code(
+        client,
+        headers,
+        client_id=oidc.OPEN_HISTORIA_CLIENT_ID,
+        redirect_uri=oh_redirect,
+    )
+    wrong = await client.post(
+        "/api/oidc/token",
+        data=token_form(code, client_id=oidc.CLIENT_ID, client_secret=SECRET, redirect_uri=oh_redirect),
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["error"] == "invalid_grant"

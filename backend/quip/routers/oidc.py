@@ -1,4 +1,4 @@
-"""OpenID Connect endpoints that let Rakazo sign people in with their Quip account."""
+"""OpenID Connect endpoints that let sibling apps sign people in with their Quip account."""
 
 import base64
 import hmac
@@ -40,7 +40,7 @@ async def discovery(config: OidcConfig = Depends(require_config)):
         "subject_types_supported": ["public"],
         "id_token_signing_alg_values_supported": ["RS256"],
         "scopes_supported": ["openid", "email", "profile"],
-        "claims_supported": ["sub", "email", "email_verified", "name", "preferred_username"],
+        "claims_supported": ["sub", "email", "email_verified", "name", "preferred_username", "role"],
         "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
         "code_challenge_methods_supported": ["S256"],
         "authorization_response_iss_parameter_supported": True,
@@ -61,14 +61,15 @@ async def authorize(
 ):
     query = request.query_params
     # Exact match first: an error must never be redirected to an unverified address.
-    if query.get("client_id") != oidc.CLIENT_ID or query.get("redirect_uri") != config.redirect_uri:
+    client = config.clients.get(query.get("client_id", ""))
+    if client is None or query.get("redirect_uri") != client.redirect_uri:
         raise HTTPException(status_code=400, detail="Unknown client or redirect address")
 
     def respond(**params: str) -> RedirectResponse:
         if state := query.get("state"):
             params["state"] = state
         params["iss"] = config.issuer
-        return RedirectResponse(f"{config.redirect_uri}?{urlencode(params)}", status_code=302, headers=NO_STORE)
+        return RedirectResponse(f"{client.redirect_uri}?{urlencode(params)}", status_code=302, headers=NO_STORE)
 
     if query.get("response_type") != "code":
         return respond(error="unsupported_response_type")
@@ -95,7 +96,7 @@ async def authorize(
         return RedirectResponse(f"/auth/login?next={back}", status_code=302, headers=NO_STORE)
 
     code = await oidc.issue_code(
-        db, user_id=user.id, redirect_uri=config.redirect_uri, code_challenge=challenge, nonce=nonce
+        db, user_id=user.id, redirect_uri=client.redirect_uri, code_challenge=challenge, nonce=nonce
     )
     return respond(code=code)
 
@@ -123,7 +124,8 @@ async def token(
 ):
     form = await request.form()
     client_id, secret = _client_credentials(request, form)
-    if client_id != oidc.CLIENT_ID or not hmac.compare_digest(secret.encode(), config.client_secret.encode()):
+    client = config.clients.get(client_id)
+    if client is None or not hmac.compare_digest(secret.encode(), client.client_secret.encode()):
         return _token_error("invalid_client", 401)
     if form.get("grant_type") != "authorization_code":
         return _token_error("unsupported_grant_type")
@@ -131,6 +133,7 @@ async def token(
     row = await oidc.redeem_code(db, str(form.get("code", "")))
     if (
         row is None
+        or row.redirect_uri != client.redirect_uri
         or form.get("redirect_uri") != row.redirect_uri
         or not oidc.verify_pkce(str(form.get("code_verifier", "")), row.code_challenge)
     ):
@@ -138,7 +141,7 @@ async def token(
     user = await oidc.eligible_user(db, row.user_id)
     if user is None:
         return _token_error("invalid_grant")
-    return JSONResponse(oidc.issue_tokens(config, user, row.nonce), headers=NO_STORE)
+    return JSONResponse(oidc.issue_tokens(config, user, row.nonce, client_id=client.client_id), headers=NO_STORE)
 
 
 @router.get("/userinfo")

@@ -1,7 +1,7 @@
-"""Quip as the OpenID Connect provider for its Rakazo deployment.
+"""Quip as the OpenID Connect provider for sibling deployments (Rakazo, Open Historia).
 
-There is exactly one client, Rakazo, and one flow: authorization code with PKCE.
-Rakazo stays an unmodified upstream install that only needs its OIDC settings.
+Supported clients are configured from environment variables and use one flow:
+authorization code with PKCE.
 """
 
 import base64
@@ -28,6 +28,7 @@ from quip.models.oidc import OidcCode
 from quip.models.user import User
 
 CLIENT_ID = "rakazo"
+OPEN_HISTORIA_CLIENT_ID = "open-historia"
 CODE_TTL_SECONDS = 60
 TOKEN_TTL_SECONDS = 300
 MIN_CLIENT_SECRET_BYTES = 32
@@ -42,24 +43,63 @@ now = int_now
 
 
 @dataclass(frozen=True)
-class OidcConfig:
-    issuer: str
-    rakazo_url: str
+class OidcClient:
+    client_id: str
+    app_url: str
+    redirect_uri: str
     client_secret: str
 
+
+@dataclass(frozen=True)
+class OidcConfig:
+    issuer: str
+    clients: dict[str, OidcClient]
+
     @property
-    def redirect_uri(self) -> str:
-        return f"{self.rakazo_url}/api/auth/callback/oidc"
+    def rakazo_url(self) -> str:
+        client = self.clients.get(CLIENT_ID)
+        return client.app_url if client else ""
+
+    @property
+    def open_historia_url(self) -> str:
+        client = self.clients.get(OPEN_HISTORIA_CLIENT_ID)
+        return client.app_url if client else ""
+
+
+def _configured_client(client_id: str, url_setting: str, secret_env: str, callback_path: str) -> OidcClient | None:
+    app_url = get_setting(url_setting, "").strip().rstrip("/")
+    # Environment only: the secret is never stored in Quip's settings table.
+    client_secret = os.getenv(secret_env, "").strip()
+    if not app_url or len(client_secret.encode()) < MIN_CLIENT_SECRET_BYTES:
+        return None
+    return OidcClient(
+        client_id=client_id,
+        app_url=app_url,
+        redirect_uri=f"{app_url}{callback_path}",
+        client_secret=client_secret,
+    )
 
 
 def oidc_config() -> OidcConfig | None:
     public_url = get_setting("public_app_url", "").strip().rstrip("/")
-    rakazo_url = get_setting("rakazo_url", "").strip().rstrip("/")
-    # Environment only: the secret is never stored in Quip's settings table.
-    client_secret = os.getenv("RAKAZO_OIDC_CLIENT_SECRET", "").strip()
-    if not public_url or not rakazo_url or len(client_secret.encode()) < MIN_CLIENT_SECRET_BYTES:
+    if not public_url:
         return None
-    return OidcConfig(issuer=f"{public_url}/api/oidc", rakazo_url=rakazo_url, client_secret=client_secret)
+    clients: dict[str, OidcClient] = {}
+    for spec in (
+        (CLIENT_ID, "rakazo_url", "RAKAZO_OIDC_CLIENT_SECRET", "/api/auth/callback/oidc"),
+        (
+            OPEN_HISTORIA_CLIENT_ID,
+            "open_historia_url",
+            "OPEN_HISTORIA_OIDC_CLIENT_SECRET",
+            "/api/auth/oidc/callback",
+        ),
+    ):
+        client = _configured_client(*spec)
+        if client is not None:
+            clients[client.client_id] = client
+    if not clients:
+        return None
+    return OidcConfig(issuer=f"{public_url}/api/oidc", clients=clients)
 
 
 def _key_path() -> Path:
@@ -170,6 +210,7 @@ def identity_claims(user: User) -> dict:
         "email_verified": False,
         "name": user.name,
         "preferred_username": user.username,
+        "role": user.role,
     }
 
 
@@ -177,13 +218,13 @@ def _sign(claims: dict, typ: str) -> str:
     return jwt.encode(claims, signing_key(), algorithm="RS256", headers={"kid": _key_id(), "typ": typ})
 
 
-def issue_tokens(config: OidcConfig, user: User, nonce: str | None) -> dict:
+def issue_tokens(config: OidcConfig, user: User, nonce: str | None, *, client_id: str = CLIENT_ID) -> dict:
     issued = int_now()
     expires = issued + TOKEN_TTL_SECONDS
     id_claims = {
         **identity_claims(user),
         "iss": config.issuer,
-        "aud": CLIENT_ID,
+        "aud": client_id,
         "iat": issued,
         "exp": expires,
     }
