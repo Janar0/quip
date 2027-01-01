@@ -103,6 +103,12 @@ class PromptBuilder:
                 "to fetch its content before answering."
             )
 
+        role += (
+            " Prefer built-in widgets when they fit, or call "
+            '`use_widget(name="custom", data={title, html, css, js})` '
+            "for custom inline interactive cards."
+        )
+
         parts: list[str] = [role]
 
         if not search_enabled:

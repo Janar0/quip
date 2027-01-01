@@ -12,6 +12,12 @@ _WIDGET_LABELS = {
     "places": "Место",
     "converter": "Конвертация",
     "recipe": "Рецепт",
+    "entity": "Карточка",
+    "comparison": "Сравнение",
+    "finance": "Финансы",
+    "timeline": "Хронология",
+    "checklist": "Чек-лист",
+    "custom": "Интерактивный виджет",
 }
 _WIDGET_ICONS = {
     "weather": "🌤",
@@ -20,7 +26,32 @@ _WIDGET_ICONS = {
     "places": "📍",
     "converter": "🔄",
     "recipe": "🍽",
+    "entity": "ℹ️",
+    "comparison": "⚖️",
+    "finance": "📈",
+    "timeline": "🗓",
+    "checklist": "☑️",
+    "custom": "🧩",
 }
+_TIMELINE_MARKERS = {
+    "done": "✅",
+    "active": "▶️",
+    "upcoming": "○",
+}
+_PRIORITY_LABELS = {
+    "high": "высокий",
+    "medium": "средний",
+    "low": "низкий",
+}
+
+
+def _safe_http_url(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if url.startswith(("http://", "https://")):
+        return url
+    return None
 
 
 def _value(value: Any) -> str:
@@ -147,6 +178,122 @@ def widget_to_markdown(name: str, data: dict[str, Any]) -> str:
             lines.extend(f"{index}. {_value(step)}" for index, step in enumerate(steps, 1))
         if data.get("notes"):
             lines.append(f"\n**Заметки:**\n{data['notes']}")
+        return "\n".join(lines)
+
+    if name == "custom":
+        custom_title = str(data.get("title") or "").strip()[:120]
+        header = f"🧩 **{custom_title}**" if custom_title else lines[0]
+        return f"{header}\n_Интерактивный виджет — откройте в веб-версии QUIP_"
+
+    if name == "entity":
+        if data.get("title"):
+            lines.append(f"**{data['title']}**")
+        meta = [str(data[k]).strip() for k in ("subtitle", "category") if data.get(k)]
+        if meta:
+            lines.append(" · ".join(meta))
+        if data.get("description"):
+            lines.append(str(data["description"]))
+        facts = [f for f in data.get("facts") or [] if isinstance(f, dict)]
+        if facts:
+            lines.append("")
+            lines.extend(f"• **{_value(f.get('label'))}:** {_value(f.get('value'))}" for f in facts)
+        links = [lnk for lnk in data.get("links") or [] if isinstance(lnk, dict)]
+        safe_links = []
+        for lnk in links:
+            url = _safe_http_url(lnk.get("url"))
+            if url:
+                safe_links.append(f"[{_value(lnk.get('label'))}]({url})")
+        if safe_links:
+            lines.append(" · ".join(safe_links))
+        return "\n".join(lines)
+
+    if name == "comparison":
+        if data.get("title"):
+            lines.append(f"**{data['title']}**")
+        if data.get("subtitle"):
+            lines.append(str(data["subtitle"]))
+        for item in data.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            header_parts = [f"**{_value(item.get('name'))}**"]
+            if item.get("badge"):
+                header_parts.append(f"({item['badge']})")
+            meta = [str(item[k]) for k in ("price", "score") if item.get(k) not in (None, "")]
+            if meta:
+                header_parts.append("— " + " · ".join(meta))
+            lines.append("\n" + " ".join(header_parts))
+            if item.get("subtitle"):
+                lines.append(str(item["subtitle"]))
+            for spec in item.get("specs") or []:
+                if isinstance(spec, dict):
+                    lines.append(f"• {_value(spec.get('label'))}: {_value(spec.get('value'))}")
+            for pro in item.get("pros") or []:
+                if pro not in (None, ""):
+                    lines.append(f"+ {pro}")
+            for con in item.get("cons") or []:
+                if con not in (None, ""):
+                    lines.append(f"- {con}")
+        if data.get("verdict"):
+            lines.append(f"\n**Вывод:** {data['verdict']}")
+        return "\n".join(lines)
+
+    if name == "finance":
+        symbol = data.get("symbol")
+        asset_name = data.get("name")
+        if symbol and asset_name:
+            lines.append(f"**{symbol}** — {asset_name}")
+        elif symbol or asset_name:
+            lines.append(f"**{symbol or asset_name}**")
+        price_str = _value(data.get("price"))
+        currency = str(data.get("currency") or "").strip()
+        price_line = f"**{price_str} {currency}**".strip() if currency else f"**{price_str}**"
+        direction = str(data.get("direction") or "").strip().lower()
+        arrow = "▲" if direction == "up" else "▼" if direction == "down" else "•"
+        delta_parts = [str(data[k]).strip() for k in ("change", "change_percent") if data.get(k) not in (None, "")]
+        if delta_parts:
+            price_line += f" {arrow} {' '.join(delta_parts)}"
+        if data.get("period"):
+            price_line += f" ({data['period']})"
+        lines.append(price_line)
+        metrics = [m for m in data.get("metrics") or [] if isinstance(m, dict)]
+        if metrics:
+            lines.extend(f"• **{_value(m.get('label'))}:** {_value(m.get('value'))}" for m in metrics)
+        if data.get("updated_at"):
+            lines.append(f"_Обновлено: {data['updated_at']}_")
+        return "\n".join(lines)
+
+    if name == "timeline":
+        if data.get("title"):
+            lines.append(f"**{data['title']}**")
+        if data.get("subtitle"):
+            lines.append(str(data["subtitle"]))
+        for event in data.get("events") or []:
+            if not isinstance(event, dict):
+                continue
+            status = str(event.get("status") or "").strip().lower()
+            marker = _TIMELINE_MARKERS.get(status, "•")
+            entry = f"{marker} **{_value(event.get('date'))}** — **{_value(event.get('title'))}**"
+            if event.get("description"):
+                entry += f"\n  {event['description']}"
+            lines.append(entry)
+        return "\n".join(lines)
+
+    if name == "checklist":
+        if data.get("title"):
+            lines.append(f"**{data['title']}**")
+        if data.get("description"):
+            lines.append(str(data["description"]))
+        for item in data.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            box = "☑" if item.get("checked") else "☐"
+            priority_raw = str(item.get("priority") or "").strip().lower()
+            priority = _PRIORITY_LABELS.get(priority_raw, "")
+            suffix = f" _({priority})_" if priority else ""
+            entry = f"{box} {_value(item.get('label'))}{suffix}"
+            if item.get("detail"):
+                entry += f" — {item['detail']}"
+            lines.append(entry)
         return "\n".join(lines)
 
     visible = {key: value for key, value in data.items() if key not in {"widget", "template"}}

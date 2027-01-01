@@ -10,6 +10,7 @@
   import { logout } from '$lib/api/auth';
   import { loadChats, loadMoreChats, canLoadMoreChats, deleteChat, renameChat, togglePin, searchChats, fetchFeatures, enterNewChatView, type SearchResult } from '$lib/api/chats';
   import { fetchModels } from '$lib/stores/models';
+  import { loadWidgetTemplates } from '$lib/stores/widgets';
   import { getTimeGroup } from '$lib/utils/time';
   import type { ChatInfo } from '$lib/stores/chat';
   import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
@@ -181,7 +182,7 @@
   onMount(() => {
     (async () => {
       await loadWorkspaces();
-      await Promise.all([loadChats(), fetchModels(), fetchFeatures()]);
+      await Promise.all([loadChats(), fetchModels(), fetchFeatures(), loadWidgetTemplates()]);
     })().catch((e) => console.error('Initial app load failed', e));
 
     const mql = window.matchMedia('(min-width: 768px)');

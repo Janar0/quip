@@ -330,16 +330,19 @@ WIDGET_TOOL = {
         "name": "use_widget",
         "description": (
             "Render a visual widget card in the chat. "
-            "For API widgets: pass params. For content widgets: pass data with all fields filled. "
-            "Call load_skill(name) first with the widget name from the 'Available skills' index "
-            "to get its data schema, then call use_widget."
+            "For built-in/admin API widgets: pass params. For built-in/admin content widgets: pass data with all "
+            "fields filled (call load_skill(name) first with the widget name from the 'Available skills' index "
+            "to get its data schema). For an ad-hoc custom interactive widget (calculator, timer, visualizer, "
+            "quiz, custom card): pass name='custom' with data={title?, html, css?, js?} using QUIP CSS variables "
+            "(--quip-bg, --quip-bg-raised, --quip-text, --quip-text-dim, --quip-text-muted, --quip-border, "
+            "--quip-link, --quip-success, --quip-warning, --quip-error, --quip-radius) — no load_skill needed."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "Widget template name from the skill index",
+                    "description": "Widget template name from the skill index, or 'custom' for an inline ad-hoc widget",
                 },
                 "params": {
                     "type": "object",
@@ -347,7 +350,7 @@ WIDGET_TOOL = {
                 },
                 "data": {
                     "type": "object",
-                    "description": "Complete data object for content widgets",
+                    "description": "Complete data object for content widgets, or {title?, html, css?, js?} when name='custom'",
                 },
             },
             "required": ["name"],
@@ -668,6 +671,48 @@ async def execute_tool_call(
             from quip.skills import HANDLERS
 
             widget_name = args.get("name", "")
+            if not isinstance(widget_name, str):
+                return json.dumps({"error": "Widget name must be a string"})
+            widget_name = widget_name.strip()
+
+            if widget_name == "custom":
+                raw_data = args.get("data")
+                if not isinstance(raw_data, dict):
+                    return json.dumps({"error": "Custom widget data must be an object with non-empty html"})
+                html = raw_data.get("html")
+                if not isinstance(html, str) or not html.strip():
+                    return json.dumps({"error": "Custom widget requires non-empty string html"})
+                title = raw_data.get("title", "")
+                if title is None:
+                    title = ""
+                if not isinstance(title, str):
+                    return json.dumps({"error": "Custom widget title must be a string"})
+                title = title.strip()[:120]
+                css = raw_data.get("css", "")
+                if css is None:
+                    css = ""
+                if not isinstance(css, str):
+                    return json.dumps({"error": "Custom widget css must be a string"})
+                js = raw_data.get("js", "")
+                if js is None:
+                    js = ""
+                if not isinstance(js, str):
+                    return json.dumps({"error": "Custom widget js must be a string"})
+                if len(html) + len(css) + len(js) > 64_000:
+                    return json.dumps({"error": "Custom widget exceeds 64 KB size limit"})
+                return json.dumps(
+                    {
+                        "widget": True,
+                        "template": "custom",
+                        "data": {
+                            "title": title,
+                            "html": html,
+                            "css": css,
+                            "js": js,
+                        },
+                    }
+                )
+
             skill = get_skill(widget_name)
             if not skill or skill.category != "widget" or not skill.enabled or skill.is_internal:
                 return json.dumps({"error": f"Unknown widget: {widget_name}"})
