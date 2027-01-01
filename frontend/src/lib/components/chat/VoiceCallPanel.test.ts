@@ -3,15 +3,46 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import VoiceCallPanel from './VoiceCallPanel.svelte';
 import ChatInput from './ChatInput.svelte';
 import { voiceApi } from '$lib/api/voice';
+import { fetchFeatures } from '$lib/api/chats';
+import { voiceEnabled } from '$lib/stores/chat';
 import { VoiceSession, type VoiceSessionState } from '$lib/services/voice/session';
 
 afterEach(() => {
   cleanup();
+  voiceEnabled.set(false);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('VoiceCallPanel', () => {
+  it('hides the voice button when voiceEnabled is false', () => {
+    voiceEnabled.set(false);
+    render(ChatInput, {
+      props: { chatId: 'chat-1', onSend: vi.fn(), variant: 'chat' },
+    });
+
+    expect(screen.queryByRole('button', { name: 'voice.open' })).toBeNull();
+  });
+
+  it('populates voiceEnabled from /api/models/features', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/api/models/features') {
+        return new Response(JSON.stringify({ search_enabled: false, voice_enabled: true }));
+      }
+      throw new Error(`Unexpected request: ${String(input)}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchFeatures();
+    render(ChatInput, {
+      props: { chatId: 'chat-1', onSend: vi.fn(), variant: 'chat' },
+    });
+
+    expect(screen.getByRole('button', { name: 'voice.open' })).toBeTruthy();
+  });
+
   it('opens the voice panel from an existing chat without requesting media permission', async () => {
+    voiceEnabled.set(true);
     const getUserMedia = vi.fn();
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -109,5 +140,40 @@ describe('VoiceCallPanel', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'voice.task.cancel' }));
     expect(cancelTask).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('sends a keepalive POST to end an active call on pagehide and cleans up on unmount', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ call_id: 'call-123', status: 'ended' })));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(voiceApi, 'config').mockResolvedValue({
+      enabled: true, model: 'qwen-audio-3.1-realtime-plus', camera_supported: false,
+    });
+    vi.spyOn(VoiceSession.prototype, 'start').mockImplementation(async function (this: any) {
+      this.callId = 'call-123';
+      this.current.status = 'active';
+      this.options.onState({
+        status: 'active', muted: false, cameraSelected: false, cameraEnabled: false,
+        cameraError: null, error: null, usage: null, task: null,
+      });
+    });
+    vi.spyOn(VoiceSession.prototype, 'end').mockResolvedValue();
+
+    const view = render(VoiceCallPanel, { props: { chatId: 'chat-1', onClose: vi.fn() } });
+    // Idle panel must not fire an end request on pagehide.
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'voice.start' }));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/voice/calls/call-123/end', {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+    });
+
+    fetchMock.mockClear();
+    view.unmount();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,7 @@ class VoiceCallStartRequest(BaseModel):
     sdp: str = Field(min_length=1, max_length=131_072)
     type: Literal["offer"]
     camera_enabled: bool = False
+    force_end_existing: bool = False
 
     @field_validator("sdp")
     @classmethod

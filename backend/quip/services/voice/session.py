@@ -1,10 +1,15 @@
 """Server-only Qwen realtime configuration and WebRTC SDP exchange."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from quip.core.config import get_bool_setting, get_setting
+from quip.models.voice import VoiceCall
 
 DEFAULT_QWEN_REALTIME_ENDPOINT = "https://maas.qwencloudapi.com/api/v1/webrtc/realtime"
 DEFAULT_QWEN_REALTIME_MODEL = "qwen-audio-3.1-realtime-plus"
@@ -47,6 +52,47 @@ def get_qwen_realtime_public_config() -> dict[str, str | bool]:
         "model": model,
         "camera_supported": qwen_realtime_camera_supported(model),
     }
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+async def reap_stale_voice_calls(
+    db: AsyncSession,
+    *,
+    user_id: UUID | None = None,
+    connecting_ttl_seconds: int = 120,
+    active_ttl_seconds: int = 1800,
+) -> int:
+    """Close abandoned connecting/active voice calls so users cannot stay locked in 409."""
+    stmt = select(VoiceCall).where(VoiceCall.status.in_(("connecting", "active")))
+    if user_id is not None:
+        stmt = stmt.where(VoiceCall.user_id == user_id)
+    rows = list((await db.execute(stmt)).scalars().all())
+    now = datetime.now(UTC)
+    connecting_cutoff = now - timedelta(seconds=connecting_ttl_seconds)
+    active_cutoff = now - timedelta(seconds=active_ttl_seconds)
+    reaped = 0
+    for call in rows:
+        if call.status == "connecting":
+            ref = _as_utc(call.started_at or call.created_at or call.updated_at)
+            cutoff = connecting_cutoff
+        else:
+            ref = _as_utc(call.updated_at or call.connected_at or call.started_at or call.created_at)
+            cutoff = active_cutoff
+        if ref is not None and ref < cutoff:
+            call.status = "ended"
+            call.ended_at = now
+            call.error_code = "stale_call_reaped"
+            reaped += 1
+    if reaped:
+        await db.commit()
+    return reaped
 
 
 async def exchange_sdp(config: QwenRealtimeConfig, offer_sdp: str) -> str:

@@ -199,6 +199,7 @@ async def get_features(user: User = Depends(get_current_user)):
     from quip.core.config import get_setting as _get_setting
     from quip.routers.roki import roki_enabled
     from quip.services.oidc import oidc_config
+    from quip.services.voice.session import get_qwen_realtime_config
 
     research_enabled = (
         get_bool_setting("research_enabled", False)
@@ -208,6 +209,7 @@ async def get_features(user: User = Depends(get_current_user)):
         "search_enabled": get_bool_setting("search_enabled", False),
         "research_enabled": research_enabled,
         "tool_gating_enabled": get_bool_setting("tool_gating_enabled", False),
+        "voice_enabled": bool(get_qwen_realtime_config()),
         "roki_enabled": roki_enabled(),
         "rakazo_url": oidc.rakazo_url if (oidc := oidc_config()) else "",
     }

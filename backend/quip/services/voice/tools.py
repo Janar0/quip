@@ -60,9 +60,11 @@ async def _run_tool(name: str, args: dict) -> dict:
     if name == "web_search":
         from quip.services.search import web_search
 
-        results, _images = await web_search(args["query"], max_results=5)
+        response = await web_search(args["query"], max_results=5)
+        if response.error:
+            return {"error": response.error, "results": []}
         bounded = []
-        for result in results[:5]:
+        for result in response.results[:5]:
             bounded.append(
                 {
                     "title": str(result.title or "")[:250],

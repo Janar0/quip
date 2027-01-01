@@ -1,10 +1,12 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import ChatInput from './ChatInput.svelte';
 import { VoiceSession } from '$lib/services/voice/session';
 import { voiceApi } from '$lib/api/voice';
+import { voiceEnabled } from '$lib/stores/chat';
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+beforeEach(() => { voiceEnabled.set(true); });
+afterEach(() => { cleanup(); voiceEnabled.set(false); vi.restoreAllMocks(); });
 
 it('ends the previous voice session when an active panel changes chat', async () => {
   vi.spyOn(voiceApi, 'config').mockResolvedValue({

@@ -64,14 +64,16 @@ async def test_voice_search_obeys_quip_permission_and_returns_bounded_replayable
     requests = []
 
     async def fake_web_search(query, max_results=5):
+        from quip.services.search import SearchResponse, SearchResult
+
         requests.append((query, max_results))
-        return (
-            [
-                SimpleNamespace(
+        return SearchResponse(
+            results=[
+                SearchResult(
                     title="Museum", url="https://museum.example/hours", snippet="Open 10-6", content="Open 10-6"
                 )
             ],
-            [],
+            images=[],
         )
 
     monkeypatch.setattr(search, "web_search", fake_web_search)
@@ -129,9 +131,14 @@ async def test_voice_tool_conflicting_replay_and_parallel_call_are_rejected(
     started = False
 
     async def waiting_search(query, max_results=5):
+        from quip.services.search import SearchResponse, SearchResult
+
         nonlocal started
         started = True
-        return ([SimpleNamespace(title=query, url="https://search.example/", snippet="result", content="result")], [])
+        return SearchResponse(
+            results=[SearchResult(title=query, url="https://search.example/", snippet="result", content="result")],
+            images=[],
+        )
 
     monkeypatch.setattr(search, "web_search", waiting_search)
     body = {"provider_call_id": "call-same", "name": "web_search", "arguments": '{"query":"one"}'}
@@ -180,3 +187,43 @@ async def test_voice_tool_hides_calls_owned_by_another_user(client, auth_headers
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Voice call not found"
+
+
+@pytest.mark.asyncio
+async def test_run_tool_web_search_unpacks_search_response_and_propagates_error(monkeypatch):
+    from quip.services import search
+    from quip.services.search import SearchResponse, SearchResult
+    from quip.services.voice.tools import _run_tool
+
+    async def ok_search(query, max_results=5):
+        assert (query, max_results) == ("test", 5)
+        return SearchResponse(
+            results=[
+                SearchResult(
+                    title="Result Title",
+                    url="https://example.org/item",
+                    snippet="Result snippet",
+                    content="Full content",
+                )
+            ],
+            images=[],
+        )
+
+    monkeypatch.setattr(search, "web_search", ok_search)
+    ok_result = await _run_tool("web_search", {"query": "test"})
+    assert ok_result == {
+        "results": [
+            {
+                "title": "Result Title",
+                "url": "https://example.org/item",
+                "snippet": "Result snippet",
+            }
+        ]
+    }
+
+    async def err_search(_query, max_results=5):
+        return SearchResponse(results=[], images=[], error="search backend unavailable")
+
+    monkeypatch.setattr(search, "web_search", err_search)
+    err_result = await _run_tool("web_search", {"query": "test"})
+    assert err_result == {"error": "search backend unavailable", "results": []}

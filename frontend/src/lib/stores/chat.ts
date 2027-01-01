@@ -202,6 +202,7 @@ export const branchSelections = writable<Record<string, string>>({});
 
 export const searchEnabled = writable<boolean>(false);
 export const researchEnabled = writable<boolean>(false);
+export const voiceEnabled = writable<boolean>(false);
 export const subAgents = writable<Record<string, SubAgentHandle>>({});
 
 export function setDefaultModel(model: string): void {

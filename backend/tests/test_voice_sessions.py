@@ -294,3 +294,210 @@ async def test_voice_end_hides_call_owned_by_another_user(client, auth_headers, 
     assert response.json()["detail"] == "Voice call not found"
     persisted = await db_session.get(VoiceCall, call_id)
     assert persisted.status == "active"
+
+
+@pytest.mark.asyncio
+async def test_start_voice_call_reaps_stale_connecting_and_active_calls(client, auth_headers, db_session, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from quip.routers import voice
+    from quip.services.voice.session import reap_stale_voice_calls
+
+    chat_id = await _create_chat(client, auth_headers)
+    user = await db_session.scalar(select(User).where(User.email == "test@quip.dev"))
+    for key, value in {
+        "qwen_voice_enabled": "true",
+        "qwen_realtime_endpoint": "https://realtime.example.test/v1/realtime",
+        "qwen_realtime_api_key": "server-key",
+        "qwen_realtime_model": "catalog-model-fixture",
+    }.items():
+        monkeypatch.setitem(config._settings, key, value)
+
+    async def fake_exchange(_config, _sdp):
+        return "v=0\r\no=provider 1 1 IN IP4 127.0.0.1\r\n"
+
+    monkeypatch.setattr(voice, "exchange_sdp", fake_exchange)
+
+    # 1. Stale connecting call aged 3 minutes -> reaped automatically.
+    stale_connecting_at = datetime.now(UTC) - timedelta(minutes=3)
+    stale_connecting = VoiceCall(
+        id=uuid4(),
+        user_id=user.id,
+        chat_id=chat_id,
+        provider="qwen",
+        model="catalog-model-fixture",
+        status="connecting",
+        started_at=stale_connecting_at,
+        created_at=stale_connecting_at,
+        updated_at=stale_connecting_at,
+    )
+    db_session.add(stale_connecting)
+    await db_session.commit()
+
+    res_connecting = await client.post(
+        "/api/voice/calls",
+        headers=auth_headers,
+        json={"chat_id": str(chat_id), "sdp": "v=0", "type": "offer"},
+    )
+    assert res_connecting.status_code == 200, res_connecting.text
+    await db_session.refresh(stale_connecting)
+    assert stale_connecting.status == "ended"
+    assert stale_connecting.ended_at is not None
+    assert stale_connecting.error_code == "stale_call_reaped"
+
+    # End the newly created call so we can test stale active call cleanly.
+    new_call_id = UUID(res_connecting.json()["call_id"])
+    end_res = await client.post(f"/api/voice/calls/{new_call_id}/end", headers=auth_headers)
+    assert end_res.status_code == 200
+
+    # 2. Stale active call aged 35 minutes -> reaped automatically.
+    stale_active_at = datetime.now(UTC) - timedelta(minutes=35)
+    stale_active = VoiceCall(
+        id=uuid4(),
+        user_id=user.id,
+        chat_id=chat_id,
+        provider="qwen",
+        model="catalog-model-fixture",
+        status="active",
+        started_at=stale_active_at,
+        connected_at=stale_active_at,
+        created_at=stale_active_at,
+        updated_at=stale_active_at,
+    )
+    db_session.add(stale_active)
+    await db_session.commit()
+
+    res_active = await client.post(
+        "/api/voice/calls",
+        headers=auth_headers,
+        json={"chat_id": str(chat_id), "sdp": "v=0", "type": "offer"},
+    )
+    assert res_active.status_code == 200, res_active.text
+    await db_session.refresh(stale_active)
+    assert stale_active.status == "ended"
+    assert stale_active.ended_at is not None
+    assert stale_active.error_code == "stale_call_reaped"
+
+    # 3. Active call started 35 minutes ago but updated 10 seconds ago must NOT be reaped.
+    active_call_id = UUID(res_active.json()["call_id"])
+    active_call = await db_session.get(VoiceCall, active_call_id)
+    active_call.status = "active"
+    active_call.started_at = stale_active_at
+    active_call.connected_at = stale_active_at
+    active_call.created_at = stale_active_at
+    active_call.updated_at = datetime.now(UTC) - timedelta(seconds=10)
+    await db_session.commit()
+
+    reaped_count = await reap_stale_voice_calls(db_session)
+    assert reaped_count == 0
+    await db_session.refresh(active_call)
+    assert active_call.status == "active"
+
+    # 4. Global sweep (user_id=None) reaps another user's stale call.
+    other_id, other_chat_id = uuid4(), uuid4()
+    db_session.add(
+        User(
+            id=other_id,
+            email="stale-other@quip.dev",
+            username="stale-other",
+            name="Stale Other",
+            role="user",
+            is_active=True,
+        )
+    )
+    db_session.add(Chat(id=other_chat_id, user_id=other_id, title="Other stale chat"))
+    other_stale = VoiceCall(
+        id=uuid4(),
+        user_id=other_id,
+        chat_id=other_chat_id,
+        provider="qwen",
+        model="catalog-model-fixture",
+        status="connecting",
+        started_at=stale_connecting_at,
+        created_at=stale_connecting_at,
+        updated_at=stale_connecting_at,
+    )
+    db_session.add(other_stale)
+    await db_session.commit()
+
+    assert await reap_stale_voice_calls(db_session) == 1
+    await db_session.refresh(other_stale)
+    assert other_stale.status == "ended"
+    assert other_stale.error_code == "stale_call_reaped"
+
+
+@pytest.mark.asyncio
+async def test_start_voice_call_with_force_end_existing_closes_prior_call(
+    client, auth_headers, db_session, monkeypatch
+):
+    from datetime import UTC, datetime, timedelta
+
+    from quip.routers import voice
+
+    chat_id = await _create_chat(client, auth_headers)
+    user = await db_session.scalar(select(User).where(User.email == "test@quip.dev"))
+    for key, value in {
+        "qwen_voice_enabled": "true",
+        "qwen_realtime_endpoint": "https://realtime.example.test/v1/realtime",
+        "qwen_realtime_api_key": "server-key",
+        "qwen_realtime_model": "catalog-model-fixture",
+    }.items():
+        monkeypatch.setitem(config._settings, key, value)
+
+    async def fake_exchange(_config, _sdp):
+        return "v=0\r\no=provider 1 1 IN IP4 127.0.0.1\r\n"
+
+    monkeypatch.setattr(voice, "exchange_sdp", fake_exchange)
+
+    recent_at = datetime.now(UTC) - timedelta(seconds=10)
+    prior_call = VoiceCall(
+        id=uuid4(),
+        user_id=user.id,
+        chat_id=chat_id,
+        provider="qwen",
+        model="catalog-model-fixture",
+        status="active",
+        started_at=recent_at,
+        connected_at=recent_at,
+        created_at=recent_at,
+        updated_at=recent_at,
+    )
+    db_session.add(prior_call)
+    await db_session.commit()
+
+    conflict = await client.post(
+        "/api/voice/calls",
+        headers=auth_headers,
+        json={"chat_id": str(chat_id), "sdp": "v=0", "type": "offer"},
+    )
+    assert conflict.status_code == 409
+
+    replaced = await client.post(
+        "/api/voice/calls",
+        headers=auth_headers,
+        json={"chat_id": str(chat_id), "sdp": "v=0", "type": "offer", "force_end_existing": True},
+    )
+    assert replaced.status_code == 200, replaced.text
+    await db_session.refresh(prior_call)
+    assert prior_call.status == "ended"
+    assert prior_call.ended_at is not None
+    assert UUID(replaced.json()["call_id"]) != prior_call.id
+
+
+@pytest.mark.asyncio
+async def test_models_features_reports_voice_enabled_flag(client, auth_headers, monkeypatch):
+    monkeypatch.setitem(config._settings, "qwen_voice_enabled", "false")
+    disabled = await client.get("/api/models/features", headers=auth_headers)
+    assert disabled.status_code == 200
+    assert disabled.json()["voice_enabled"] is False
+
+    for key, value in {
+        "qwen_voice_enabled": "true",
+        "qwen_realtime_endpoint": "https://realtime.example.test/v1/realtime",
+        "qwen_realtime_api_key": "server-key",
+        "qwen_realtime_model": "catalog-model-fixture",
+    }.items():
+        monkeypatch.setitem(config._settings, key, value)
+    enabled = await client.get("/api/models/features", headers=auth_headers)
+    assert enabled.status_code == 200
+    assert enabled.json()["voice_enabled"] is True

@@ -1,6 +1,6 @@
 import { processSSEStream, setStreamError } from './chat-stream';
 import { api } from '$lib/api/client';
-import { chatList, activeChat, activeChatId, messages, hasMoreMessages, selectedModel, isLoading, searchEnabled, researchEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
+import { chatList, activeChat, activeChatId, messages, hasMoreMessages, selectedModel, isLoading, searchEnabled, researchEnabled, voiceEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
 import { buildThread } from '$lib/utils/thread';
 import { get, writable, type Writable } from 'svelte/store';
 import { t } from 'svelte-i18n';
@@ -346,6 +346,7 @@ export async function fetchFeatures(): Promise<void> {
       const data = await res.json();
       searchEnabled.set(data.search_enabled ?? false);
       researchEnabled.set(data.research_enabled ?? false);
+      voiceEnabled.set(data.voice_enabled ?? false);
       rokiEnabled.set(data.roki_enabled ?? false);
       rakazoUrl.set(data.rakazo_url ?? '');
     }

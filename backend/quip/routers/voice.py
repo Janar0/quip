@@ -36,6 +36,7 @@ from quip.services.voice.session import (
     get_qwen_realtime_config,
     get_qwen_realtime_public_config,
     qwen_realtime_camera_supported,
+    reap_stale_voice_calls,
 )
 from quip.services.voice.tasks import (
     cancel_delegated_task,
@@ -205,16 +206,24 @@ async def start_voice_call(
     # Reject exhausted accounts before allocating a call row or contacting Qwen.
     await _check_budget(user, db)
 
+    # Reap abandoned calls before checking for a live call slot.
+    await reap_stale_voice_calls(db, user_id=user.id)
+
     active_result = await db.execute(
-        select(VoiceCall.id)
-        .where(
+        select(VoiceCall).where(
             VoiceCall.user_id == user.id,
             VoiceCall.status.in_(("connecting", "active")),
         )
-        .limit(1)
     )
-    if active_result.scalar_one_or_none():
-        raise HTTPException(status_code=409, detail="A voice call is already active")
+    existing_calls = list(active_result.scalars().all())
+    if existing_calls:
+        if not body.force_end_existing:
+            raise HTTPException(status_code=409, detail="A voice call is already active")
+        now = datetime.now(UTC)
+        for existing in existing_calls:
+            existing.status = "ended"
+            existing.ended_at = now
+        await db.commit()
 
     call = VoiceCall(
         id=uuid4(),

@@ -58,9 +58,11 @@ async def lifespan(app: FastAPI):
     from quip.services.research.limits import ResearchLimits
     from quip.services.research.run_manager import ResearchRunManager
     from quip.services.skill_store import seed_builtin_skills
+    from quip.services.voice.session import reap_stale_voice_calls
 
     async with async_session() as db:
         await seed_builtin_skills(db)
+        await reap_stale_voice_calls(db)
     runner_mode = get_setting("research_runner_mode", "disabled").strip().lower()
     limits = ResearchLimits.from_config()
     chat_run_manager = ChatRunManager(

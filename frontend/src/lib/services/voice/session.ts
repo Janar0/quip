@@ -69,6 +69,13 @@ export class VoiceSession {
     };
   }
 
+  get activeCallId(): string | null {
+    if (this.current.status !== 'connecting' && this.current.status !== 'active') {
+      return null;
+    }
+    return this.callId;
+  }
+
   chooseCamera(enabled: boolean): void {
     if (enabled && !this.cameraSupported) throw new Error('camera_not_supported_by_model');
     if (!['idle', 'ended', 'error'].includes(this.current.status)) {

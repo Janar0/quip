@@ -3,7 +3,7 @@
   import { toast } from 'svelte-sonner';
   import { fade } from 'svelte/transition';
   import { D1 } from '$lib/motion';
-  import { isStreaming, searchEnabled, researchEnabled } from '$lib/stores/chat';
+  import { isStreaming, searchEnabled, researchEnabled, voiceEnabled } from '$lib/stores/chat';
   import { stopGeneration } from '$lib/api/chats';
   import { uploadFiles, getFileUrl, deleteFile, type UploadedFile } from '$lib/api/files';
   import VoiceCallPanel from './VoiceCallPanel.svelte';
@@ -350,7 +350,7 @@
               {/if}
             </div>
           {/if}
-          {#if chatId && variant === 'chat'}
+          {#if chatId && variant === 'chat' && $voiceEnabled}
             <button
               type="button"
               class="p-2 rounded-lg quip-icon-btn active:scale-[0.92]"

@@ -39,7 +39,18 @@
       onLocalVideoStream: (stream) => { videoStream = stream; },
     });
     session.attachRemoteAudio(remoteAudio ?? null);
+    const handlePageHide = () => {
+      const activeCallId = session?.activeCallId;
+      if (!activeCallId) return;
+      void fetch(`/api/voice/calls/${encodeURIComponent(activeCallId)}/end`, {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+      }).catch(() => {});
+    };
+    window.addEventListener('pagehide', handlePageHide);
     return () => {
+      window.removeEventListener('pagehide', handlePageHide);
       void session?.end();
       rakazo?.dispose();
     };
