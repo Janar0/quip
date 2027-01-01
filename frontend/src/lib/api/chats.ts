@@ -8,7 +8,6 @@ import type { UploadedFile } from '$lib/api/files';
 import { selectedWorkspaceId, selectWorkspace } from '$lib/stores/workspaces';
 import { isActiveResearch } from './research-projection';
 import { createResearchSync } from './research-sync';
-import { rokiEnabled } from '$lib/api/roki';
 import { rakazoUrl } from '$lib/api/rakazo';
 
 type PendingResearchRequest = {
@@ -352,7 +351,6 @@ export async function fetchFeatures(): Promise<void> {
       searchEnabled.set(data.search_enabled ?? false);
       researchEnabled.set(data.research_enabled ?? false);
       voiceEnabled.set(data.voice_enabled ?? false);
-      rokiEnabled.set(data.roki_enabled ?? false);
       rakazoUrl.set(data.rakazo_url ?? '');
     }
   } catch {

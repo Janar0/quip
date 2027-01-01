@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   branchSelections,
+  defaultModel,
+  selectedModel,
+  setDefaultModel,
   persistBranchSelections,
   restoreBranchSelections,
   clearBranchSelections,
@@ -51,5 +54,22 @@ describe('branch persistence', () => {
     vi.mocked(localStorage.getItem).mockReturnValue('not-json');
     restoreBranchSelections(CHAT_ID);
     expect(get(branchSelections)).toEqual({});
+  });
+});
+
+describe('defaultModel store', () => {
+  beforeEach(() => {
+    defaultModel.set('');
+    selectedModel.set('');
+    Object.keys(_storage).forEach((k) => delete _storage[k]);
+    vi.mocked(localStorage.setItem).mockClear();
+  });
+
+  it('updates selectedModel, defaultModel reactively and persists default_model to localStorage', () => {
+    setDefaultModel('anthropic/claude-sonnet-4');
+
+    expect(get(selectedModel)).toBe('anthropic/claude-sonnet-4');
+    expect(get(defaultModel)).toBe('anthropic/claude-sonnet-4');
+    expect(localStorage.setItem).toHaveBeenCalledWith('default_model', 'anthropic/claude-sonnet-4');
   });
 });

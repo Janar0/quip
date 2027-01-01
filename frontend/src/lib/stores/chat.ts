@@ -115,16 +115,6 @@ export type ContentBlock =
   | { type: 'text'; content: string }
   | { type: 'tool'; executionId: string };
 
-export interface SubAgentHandle {
-  task_id: string;
-  type: 'search' | 'sandbox' | 'artifact';
-  status: 'running' | 'done' | 'error';
-  goal: string;
-  detail?: string;
-  result?: string;
-  error?: string;
-}
-
 export interface MessageInfo {
   /** Transient generation error, displayed alongside any partial answer. */
   error?: string;
@@ -157,6 +147,7 @@ export const hasMoreMessages = writable<boolean>(false);
 export const isStreaming = writable<boolean>(false);
 export const isLoading = writable<boolean>(false);
 export const selectedModel = writable<string>(_storedModel ?? '');
+export const defaultModel = writable<string>(_storedModel ?? '');
 export const abortController = writable<AbortController | null>(null);
 export const activeChatId = writable<string | null>(null);
 
@@ -221,10 +212,10 @@ export const branchSelections = writable<Record<string, string>>({});
 export const searchEnabled = writable<boolean>(false);
 export const researchEnabled = writable<boolean>(false);
 export const voiceEnabled = writable<boolean>(false);
-export const subAgents = writable<Record<string, SubAgentHandle>>({});
 
 export function setDefaultModel(model: string): void {
   selectedModel.set(model);
+  defaultModel.set(model);
   localStorage.setItem('default_model', model);
 }
 
