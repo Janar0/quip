@@ -172,16 +172,23 @@ def _extract_html_sync(raw: bytes | str, max_chars: int) -> tuple[str, str]:
         if isinstance(first_h1, Tag):
             title = _collapse_inline_ws(html.unescape(first_h1.get_text(" ", strip=True)))
 
+    if soup.head is not None:
+        soup.head.decompose()
+
     for el in soup.select(_BOILERPLATE_SELECTOR):
         if getattr(el, "attrs", None) is not None and not getattr(el, "decomposed", False):
             el.decompose()
 
-    container = soup
+    container = None
     for selector in ("article", "main", '[role="main"]', "body"):
         candidate = soup.select_one(selector)
         if candidate is not None and candidate.get_text(strip=True):
             container = candidate
             break
+    if container is None:
+        if soup.body is not None:
+            return title, ""
+        container = soup
 
     parts: list[str] = []
     _render_html_node(container, parts)

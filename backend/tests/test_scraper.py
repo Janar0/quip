@@ -293,6 +293,45 @@ async def test_short_direct_text_returned_when_jina_also_fails():
 
 
 @pytest.mark.asyncio
+async def test_empty_body_spa_shell_does_not_leak_head_title_as_content():
+    spa_html = (
+        b"<html><head><title>SPA App</title></head>"
+        b'<body><div id="root"></div><noscript>Enable JS</noscript></body></html>'
+    )
+
+    def handler_jina_fails(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "r.jina.ai":
+            return httpx.Response(429, content=b"Rate limited")
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, content=spa_html)
+
+    def handler_jina_succeeds(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "r.jina.ai":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/markdown"},
+                content=b"Rendered dashboard metrics.",
+            )
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, content=spa_html)
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", return_value=_PUBLIC_DNS),
+        patch("quip.services.scraper.httpx.AsyncClient", side_effect=_make_mock_async_client(handler_jina_fails)),
+    ):
+        with pytest.raises(RuntimeError, match="Page retrieval failed"):
+            await scraper.read_url_with_meta("https://spa-empty.example.test/")
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", return_value=_PUBLIC_DNS),
+        patch("quip.services.scraper.httpx.AsyncClient", side_effect=_make_mock_async_client(handler_jina_succeeds)),
+    ):
+        result = await scraper.read_url_with_meta("https://spa-empty.example.test/")
+
+    assert result.source == "jina"
+    assert result.title == "SPA App"
+    assert result.content == "Rendered dashboard metrics."
+
+
+@pytest.mark.asyncio
 async def test_oversized_response_rejected_without_unbounded_buffering():
     html_chunk = 256 * 1024  # 20 chunks == 5 MiB
     html_stream = _CountingByteStream(b"<html><body>" + (b"x" * (html_chunk - 12)), html_chunk, 40)
