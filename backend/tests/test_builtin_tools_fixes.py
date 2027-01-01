@@ -1,9 +1,9 @@
 """Regression tests for Task 6 built-in tools: weather, sports, image/music gen, and audio Range."""
 
 import base64
+import html
 import json
-import subprocess
-from pathlib import Path
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -24,25 +24,89 @@ from quip.skills.tools import image_generation as image_gen_skill
 from quip.skills.widgets import sports as sports_skill
 from quip.skills.widgets import weather as weather_skill
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MUSTACHE_JS = REPO_ROOT / "frontend" / "node_modules" / "mustache" / "mustache.js"
+_MUSTACHE_TAG_RE = re.compile(r"\{\{\{(.+?)\}\}\}|\{\{([#^/!&]?)(.+?)\}\}", re.DOTALL)
+
+
+def _parse_mustache(template: str) -> list:
+    frames: list[tuple[str | None, str | None, list]] = [(None, None, [])]
+    pos = 0
+    for match in _MUSTACHE_TAG_RE.finditer(template):
+        if match.start() > pos:
+            frames[-1][2].append(("text", template[pos : match.start()]))
+        pos = match.end()
+        if match.group(1) is not None:
+            frames[-1][2].append(("raw", match.group(1).strip()))
+            continue
+        sigil = match.group(2)
+        name = match.group(3).strip()
+        if sigil == "!":
+            continue
+        if sigil == "&":
+            frames[-1][2].append(("raw", name))
+        elif sigil == "":
+            frames[-1][2].append(("var", name))
+        elif sigil in ("#", "^"):
+            frames.append((sigil, name, []))
+        elif sigil == "/":
+            if len(frames) == 1 or frames[-1][1] != name:
+                raise ValueError(f"Unmatched Mustache closing tag: {{{{/{name}}}}}")
+            open_sigil, open_name, children = frames.pop()
+            frames[-1][2].append((open_sigil, open_name, children))
+    if pos < len(template):
+        frames[-1][2].append(("text", template[pos:]))
+    if len(frames) != 1:
+        raise ValueError(f"Unclosed Mustache section: {{{{#{frames[-1][1]}}}}}")
+    return frames[0][2]
+
+
+def _lookup_mustache(name: str, stack: list):
+    if name == ".":
+        return stack[-1]
+    parts = name.split(".")
+    first = parts[0]
+    for ctx in reversed(stack):
+        if isinstance(ctx, dict) and first in ctx:
+            val = ctx[first]
+            for part in parts[1:]:
+                if isinstance(val, dict) and part in val:
+                    val = val[part]
+                else:
+                    return None
+            return val
+    return None
+
+
+def _render_mustache_nodes(nodes: list, stack: list) -> str:
+    out: list[str] = []
+    for node in nodes:
+        kind = node[0]
+        if kind == "text":
+            out.append(node[1])
+        elif kind in ("var", "raw"):
+            val = _lookup_mustache(node[1], stack)
+            if val is not None:
+                text = str(val)
+                out.append(html.escape(text, quote=True) if kind == "var" else text)
+        elif kind == "#":
+            _, name, children = node
+            val = _lookup_mustache(name, stack)
+            if isinstance(val, list):
+                for item in val:
+                    out.append(_render_mustache_nodes(children, [*stack, item]))
+            elif isinstance(val, dict) or bool(val):
+                out.append(_render_mustache_nodes(children, [*stack, val]))
+        elif kind == "^":
+            _, name, children = node
+            val = _lookup_mustache(name, stack)
+            is_falsy = (isinstance(val, list) and len(val) == 0) or (not isinstance(val, (list, dict)) and not val)
+            if is_falsy:
+                out.append(_render_mustache_nodes(children, stack))
+    return "".join(out)
 
 
 def _render_mustache(template: str, data: dict) -> str:
-    script = (
-        "const Mustache = require(process.argv[1]);"
-        "const fs = require('fs');"
-        "const payload = JSON.parse(fs.readFileSync(0, 'utf8'));"
-        "process.stdout.write(Mustache.render(payload.template, payload.data));"
-    )
-    proc = subprocess.run(
-        ["node", "-e", script, str(MUSTACHE_JS)],
-        input=json.dumps({"template": template, "data": data}),
-        text=True,
-        capture_output=True,
-        check=True,
-    )
-    return proc.stdout
+    """Render Mustache templates without depending on frontend/node_modules in backend CI."""
+    return _render_mustache_nodes(_parse_mustache(template), [data])
 
 
 def _fake_skill(
