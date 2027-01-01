@@ -157,7 +157,6 @@ class StreamOrchestrator:
         sandbox = None
         source_registry = SourceRegistry()
         accumulated_images: dict[str, dict] = {}
-        accumulated_sources: list[dict] = []
         emitted_image_count = 0
         searches_used = 0
         reads_used = 0
@@ -373,16 +372,21 @@ class StreamOrchestrator:
                 status = "error" if is_error else "completed"
                 clean_raw = raw
                 if isinstance(parsed, dict) and not is_error:
+                    mutated = False
                     if name == "web_search" and parsed.get("status") in {"success", "partial"}:
                         if source_registry.annotate_web_search(parsed):
                             sources_changed = True
                         if any(isinstance(row, dict) and "citation_id" in row for row in (parsed.get("results") or [])):
-                            clean_raw = json.dumps(parsed)
+                            mutated = True
+                        if ToolExecutor.register_search_images(parsed, accumulated_images, limit=10):
+                            mutated = True
                     elif name == "read_url":
                         if source_registry.annotate_read_url(parsed):
                             sources_changed = True
                         if "citation_id" in parsed:
-                            clean_raw = json.dumps(parsed)
+                            mutated = True
+                    if mutated:
+                        clean_raw = json.dumps(parsed)
                 if isinstance(parsed, dict) and "_attach_image_data_url" in parsed:
                     parsed_copy = dict(parsed)
                     data_url = parsed_copy.pop("_attach_image_data_url")
@@ -427,20 +431,14 @@ class StreamOrchestrator:
 
             force_synthesis = self.search_mode and searches_used >= 5 and reads_used >= 2
 
-            # Accumulate search data for image grid / sources
-            if self.search_mode:
-                accumulated_images, accumulated_sources = ToolExecutor.accumulate_search_data(
-                    [results_by_index[index] for index in range(len(accumulated_tool_calls))],
-                    accumulated_images,
-                    accumulated_sources,
-                )
-                new_imgs = list(accumulated_images.values())[emitted_image_count:10]
-                if new_imgs:
-                    yield sse_event("search_images", {"images": new_imgs, "append": True})
-                    emitted_image_count = min(len(accumulated_images), 10)
+            # Emit newly discovered search images in all modes
+            new_imgs = list(accumulated_images.values())[emitted_image_count:10]
+            if new_imgs:
+                yield sse_event("search_images", {"images": new_imgs, "append": True})
+                emitted_image_count = min(len(accumulated_images), 10)
 
         # Emit final image grid
-        if self.search_mode and accumulated_images:
+        if accumulated_images:
             top = list(accumulated_images.values())[:10]
             if top:
                 yield sse_event("search_images", {"images": top})

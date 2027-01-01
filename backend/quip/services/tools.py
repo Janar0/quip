@@ -532,7 +532,13 @@ async def execute_tool_call(
                     for r in response.results
                 ],
                 "images": [
-                    {"img_src": i.img_src, "source_url": i.source_url, "title": i.title} for i in response.images
+                    {
+                        "img_src": i.img_src,
+                        "thumbnail_src": getattr(i, "thumbnail_src", "") or "",
+                        "source_url": i.source_url,
+                        "title": i.title,
+                    }
+                    for i in response.images
                 ],
             }
             if response.error:

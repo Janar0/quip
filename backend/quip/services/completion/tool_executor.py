@@ -75,6 +75,46 @@ class ToolExecutor:
         return sandbox, parsed
 
     @staticmethod
+    def register_search_images(
+        parsed: dict,
+        accumulated_images: dict[str, dict],
+        limit: int = 10,
+    ) -> bool:
+        """Register unique search images and annotate 1-based image_index onto tool JSON."""
+        if not isinstance(parsed, dict) or parsed.get("status") not in {"success", "partial"}:
+            return False
+        images = parsed.get("images")
+        if not isinstance(images, list) or not images:
+            return False
+
+        index_by_src = {src: idx for idx, src in enumerate(accumulated_images, start=1)}
+        annotated = False
+        for img in images:
+            if not isinstance(img, dict):
+                continue
+            src = img.get("img_src")
+            if not isinstance(src, str) or not src:
+                continue
+            thumb = img.get("thumbnail_src") or ""
+            if src in index_by_src:
+                img["image_index"] = index_by_src[src]
+                if thumb and not accumulated_images[src].get("thumbnail_src"):
+                    accumulated_images[src]["thumbnail_src"] = thumb
+                annotated = True
+            elif len(accumulated_images) < limit:
+                accumulated_images[src] = {
+                    "img_src": src,
+                    "thumbnail_src": thumb,
+                    "source_url": img.get("source_url") or src,
+                    "title": img.get("title") or "",
+                }
+                idx = len(accumulated_images)
+                index_by_src[src] = idx
+                img["image_index"] = idx
+                annotated = True
+        return annotated
+
+    @staticmethod
     def accumulate_search_data(
         results: list[tuple[str, dict, str]],
         accumulated_images: dict[str, dict],
@@ -95,6 +135,7 @@ class ToolExecutor:
                 if src and src not in accumulated_images:
                     accumulated_images[src] = {
                         "img_src": src,
+                        "thumbnail_src": img.get("thumbnail_src") or "",
                         "source_url": img.get("source_url") or src,
                         "title": img.get("title") or "",
                     }

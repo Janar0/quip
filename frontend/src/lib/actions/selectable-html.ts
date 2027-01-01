@@ -54,7 +54,27 @@ export function selectableHtml(node: HTMLElement, initialHtml: string) {
       }
     }
   }
+  function handleError(event: Event) {
+    const target = event.target;
+    if (!(target instanceof HTMLImageElement)) return;
+    if (!target.matches('img[data-search-image][data-proxy-src]')) return;
+    const proxySrc = target.dataset.proxySrc;
+    if (!target.dataset.retried && proxySrc) {
+      target.dataset.retried = '1';
+      target.src = proxySrc;
+      return;
+    }
+    const figure = target.closest('figure');
+    if (figure && node.contains(figure)) {
+      figure.hidden = true;
+      figure.style.display = 'none';
+    } else {
+      target.hidden = true;
+      target.style.display = 'none';
+    }
+  }
   node.addEventListener('click', handleClick);
+  node.addEventListener('error', handleError, true);
   flush();
   node.ownerDocument.addEventListener('selectionchange', flush);
   return {
@@ -62,6 +82,7 @@ export function selectableHtml(node: HTMLElement, initialHtml: string) {
     destroy() {
       node.ownerDocument.removeEventListener('selectionchange', flush);
       node.removeEventListener('click', handleClick);
+      node.removeEventListener('error', handleError, true);
     },
   };
 }

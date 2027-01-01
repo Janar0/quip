@@ -93,3 +93,71 @@ it('renders sandbox links as plain text when chatId is missing', () => {
   expect(el.querySelector('a')).toBeNull();
   expect(el.textContent).toContain('Download');
 });
+
+it('renders inline search-image:K as real figure HTML with proxy fallback attributes', () => {
+  const html = renderMarkdown(
+    'Text\n\n![Photo](search-image:1)',
+    [],
+    'chat-1',
+    [
+      {
+        img_src: 'https://img.test/a.jpg',
+        thumbnail_src: 'https://img.test/t.jpg',
+        source_url: 'https://site.test',
+        title: 'Cat',
+      },
+    ],
+  );
+  expect(html).not.toContain('&lt;figure');
+  const el = document.createElement('div');
+  el.innerHTML = html;
+
+  const figure = el.querySelector('figure.search-float-right');
+  expect(figure).not.toBeNull();
+  const link = figure?.querySelector('a');
+  expect(link?.getAttribute('href')).toBe('https://site.test');
+  const img = figure?.querySelector('img');
+  expect(img?.getAttribute('src')).toBe('https://img.test/a.jpg');
+  expect(img?.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(img?.dataset.searchImage).toBe('1');
+  expect(img?.dataset.proxySrc).toBe(
+    '/api/proxy/image?url=https%3A%2F%2Fimg.test%2Fa.jpg&fallback=https%3A%2F%2Fimg.test%2Ft.jpg',
+  );
+});
+
+it('keeps search-image placeholders inside fenced code blocks as literal code', () => {
+  const html = renderMarkdown(
+    '```md\n![](search-image:1)\n```',
+    [],
+    'chat-1',
+    [
+      {
+        img_src: 'https://img.test/a.jpg',
+        source_url: 'https://site.test',
+        title: 'Cat',
+      },
+    ],
+  );
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  expect(el.querySelector('figure')).toBeNull();
+  expect(el.querySelector('pre code')?.textContent).toContain('![](search-image:1)');
+});
+
+it('rejects javascript: URLs inside search-image entries cleanly', () => {
+  const html = renderMarkdown(
+    '![Evil](search-image:1)',
+    [],
+    'chat-1',
+    [
+      {
+        img_src: 'javascript:alert(1)',
+        source_url: 'https://site.test',
+        title: 'Bad',
+      },
+    ],
+  );
+  const el = document.createElement('div');
+  el.innerHTML = html;
+  expect(el.querySelector('figure, img, a')).toBeNull();
+});

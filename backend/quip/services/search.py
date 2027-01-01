@@ -53,6 +53,7 @@ class ImageResult:
     img_src: str
     source_url: str
     title: str = ""
+    thumbnail_src: str = ""
 
 
 @dataclass
@@ -209,15 +210,15 @@ async def _searxng_search(query: str, max_results: int) -> SearchResponse:
         return results
 
     async def _fetch_images(client: httpx.AsyncClient) -> list[ImageResult]:
-        resp = await client.get(
-            f"{base_url}/search",
-            params={
-                "q": query,
-                "format": "json",
-                "categories": "images",
-                "engines": "bing images,google images",
-            },
-        )
+        image_engines = str(get_skill_setting("web_search", "image_engines", "") or "").strip()
+        params = {
+            "q": query,
+            "format": "json",
+            "categories": "images",
+        }
+        if image_engines:
+            params["engines"] = image_engines
+        resp = await client.get(f"{base_url}/search", params=params)
         resp.raise_for_status()
         data = resp.json()
         images: list[ImageResult] = []
@@ -225,10 +226,25 @@ async def _searxng_search(query: str, max_results: int) -> SearchResponse:
             if not isinstance(item, dict):
                 continue
             img_src = item.get("img_src") or ""
+            thumb = item.get("thumbnail_src") or item.get("thumbnail") or ""
             source_url = item.get("url") or ""
             title = item.get("title") or ""
-            if _is_http_url(img_src) and _is_http_url(source_url):
-                images.append(ImageResult(img_src=img_src, source_url=source_url, title=title))
+            valid_img = _is_http_url(img_src)
+            valid_thumb = _is_http_url(thumb)
+            if not valid_img and not valid_thumb:
+                continue
+            if not valid_img and valid_thumb:
+                img_src = thumb
+            thumbnail_src = thumb if (valid_thumb and thumb != img_src) else ""
+            resolved_source = source_url if _is_http_url(source_url) else img_src
+            images.append(
+                ImageResult(
+                    img_src=img_src,
+                    source_url=resolved_source,
+                    title=title,
+                    thumbnail_src=thumbnail_src,
+                )
+            )
         return images[:MAX_IMAGES]
 
     try:

@@ -7,7 +7,7 @@
     renderMarkdown,
     extractSources,
     extractPrimarySource,
-    resolveSearchImagePlaceholders,
+    detectSearchImageMode,
     hljsLoaded,
     katexLoaded,
     type SourceInfo,
@@ -204,7 +204,7 @@
   let imageResolved = $derived(
     isUser
       ? { text: primarySourceResult.stripped, imageMode: 'none' as ImageMode }
-      : resolveSearchImagePlaceholders(primarySourceResult.stripped, message.searchImages),
+      : detectSearchImageMode(primarySourceResult.stripped, message.searchImages),
   );
   let extracted = $derived(
     isUser
@@ -275,7 +275,8 @@
     $hljsLoaded; $katexLoaded; // re-run when lazy libs load
     if (isUser) return '';
     const clean = stripRawSourceTokens(extracted.cleanContent);
-    return clean ? renderMarkdown(clean, visibleSources, message.chat_id) : '';
+    const inlineImages = imageMode === 'inline' ? message.searchImages : undefined;
+    return clean ? renderMarkdown(clean, visibleSources, message.chat_id, inlineImages) : '';
   });
   // Cache rendered reasoning HTML — re-runs only when reasoning text changes,
   // not on every parent re-render during streaming.
@@ -288,17 +289,18 @@
     $hljsLoaded; $katexLoaded;
     if (!message.contentBlocks) return [] as string[];
     const firstTextIndex = message.contentBlocks.findIndex((block) => block.type === 'text');
+    const inlineImages = imageMode === 'inline' ? message.searchImages : undefined;
     return message.contentBlocks.map((b, index) => {
       if (b.type !== 'text') return '';
       const base = stripMusicWidgetRefs(stripArtifactTags(b.content)).trim();
       const primary = index === firstTextIndex ? extractPrimarySource(base).stripped : base;
-      const resolved = resolveSearchImagePlaceholders(primary, message.searchImages).text;
+      const resolved = detectSearchImageMode(primary, message.searchImages).text;
       const clean = stripRawSourceTokens(extractSources(resolved).cleanContent).trim();
-      return clean ? renderMarkdown(clean, visibleSources, message.chat_id) : '';
+      return clean ? renderMarkdown(clean, visibleSources, message.chat_id, inlineImages) : '';
     });
   });
   let hasTopGrid = $derived(
-    imageMode === 'top' && !!(message.searchImages && message.searchImages.length >= 2),
+    (message.searchImages?.length ?? 0) >= 1 && imageMode !== 'inline',
   );
   let toolsCost = $derived.by(() => {
     let total = 0;

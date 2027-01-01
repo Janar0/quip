@@ -3,13 +3,22 @@
   import { fade, scale } from 'svelte/transition';
   import { D1, D2, easeOut } from '$lib/motion';
   import type { SearchImageInfo } from '$lib/stores/chat';
+  import { buildProxyImageUrl } from '$lib/utils/markdown';
 
   let { images }: { images: SearchImageInfo[] } = $props();
 
   let lightboxIndex = $state<number | null>(null);
-  let hiddenSrcs = $state<Set<string>>(new Set());
+  let imageStages = $state<Record<string, 0 | 1 | 2>>({});
 
-  let visibleImages = $derived(images.filter((i) => !hiddenSrcs.has(i.img_src)));
+  function stageFor(img: SearchImageInfo): 0 | 1 | 2 {
+    return imageStages[img.img_src] ?? 0;
+  }
+
+  function currentSrc(img: SearchImageInfo): string {
+    return stageFor(img) === 0 ? img.img_src : buildProxyImageUrl(img.img_src, img.thumbnail_src);
+  }
+
+  let visibleImages = $derived(images.filter((i) => stageFor(i) < 2));
   let thumbs = $derived(visibleImages.slice(0, 4));
   let overflow = $derived(Math.max(visibleImages.length - 4, 0));
 
@@ -38,10 +47,17 @@
     if (e.key === 'ArrowRight') nextImage();
   }
 
-  function markBroken(src: string) {
-    hiddenSrcs = new Set([...hiddenSrcs, src]);
-    if (lightboxIndex !== null && visibleImages.length <= 1) {
-      closeLightbox();
+  function handleImageError(img: SearchImageInfo) {
+    const stage = stageFor(img);
+    if (stage === 0) {
+      imageStages = { ...imageStages, [img.img_src]: 1 };
+      return;
+    }
+    if (stage === 1) {
+      imageStages = { ...imageStages, [img.img_src]: 2 };
+      if (lightboxIndex !== null && visibleImages.length <= 1) {
+        closeLightbox();
+      }
     }
   }
 </script>
@@ -59,12 +75,12 @@
         aria-label={$t('search.openImage')}
       >
         <img
-          src={img.img_src}
+          src={currentSrc(img)}
           alt={img.title || ''}
           loading="lazy"
           referrerpolicy="no-referrer"
           class="w-full h-full object-cover transition-transform group-hover:scale-105"
-          onerror={() => markBroken(img.img_src)}
+          onerror={() => handleImageError(img)}
         />
         {#if i === 3 && overflow > 0}
           <div class="absolute inset-0 bg-black/60 flex items-center justify-center text-foreground text-sm font-medium">
@@ -135,13 +151,13 @@
       in:scale={{ start: 0.94, duration: D2, easing: easeOut }}
     >
       <img
-        src={current.img_src}
+        src={currentSrc(current)}
         alt={current.title || ''}
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"
         class="max-w-full max-h-[75vh] object-contain rounded-lg shadow-2xl"
-        onerror={() => markBroken(current.img_src)}
+        onerror={() => handleImageError(current)}
       />
       <div class="flex flex-col items-center gap-1 text-center max-w-lg">
         {#if current.title}

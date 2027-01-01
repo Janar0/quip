@@ -9,8 +9,9 @@ const marked = new Marked({
 
 const renderer = new marked.Renderer();
 
-// chatId used by the link renderer to resolve sandbox:/ URLs; set before each parse call
+// Per-parse render context; set before marked.parse and cleared in finally
 let _chatId = '';
+let _searchImages: SearchImageLike[] | undefined;
 
 // Lazy-loaded heavy libs — start fetching immediately but don't block initial render
 let _hljs: any = null;
@@ -75,6 +76,22 @@ renderer.link = function ({ href, tokens }: Tokens.Link) {
 };
 
 renderer.image = function ({ href, title, text }: { href: string; title?: string | null; text: string }) {
+  const trimmedHref = (href ?? '').trim();
+  if (trimmedHref.startsWith('search-image:')) {
+    const token = trimmedHref.slice('search-image:'.length);
+    if (token === 'all') return '';
+    const match = /^(\d+)$/.exec(token);
+    if (!match) return '';
+    const img = _searchImages?.[parseInt(match[1], 10) - 1];
+    if (!img || !isSafeUrl(img.img_src)) return '';
+    const safeSrc = escapeHtml(img.img_src);
+    const safeSource = isSafeUrl(img.source_url) ? escapeHtml(img.source_url) : safeSrc;
+    const safeAlt = escapeHtml(text || img.title || '');
+    const safeProxy = escapeHtml(buildProxyImageUrl(img.img_src, img.thumbnail_src));
+    const caption = (title || text || '').trim();
+    const captionHtml = caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : '';
+    return `<figure class="search-float-right"><a href="${safeSource}" target="_blank" rel="noopener noreferrer"><img src="${safeSrc}" alt="${safeAlt}" loading="lazy" referrerpolicy="no-referrer" data-search-image="1" data-proxy-src="${safeProxy}" /></a>${captionHtml}</figure>`;
+  }
   const safe = safeUrl(href, false);
   if (!safe) return escapeHtml(text);
   const safeTitle = title ? ` title="${escapeHtml(title)}"` : '';
@@ -248,54 +265,83 @@ export function extractPrimarySource(text: string): { primarySource: PrimarySour
   };
 }
 
-interface SearchImageLike {
+export interface SearchImageLike {
   img_src: string;
+  thumbnail_src?: string;
   source_url: string;
   title: string;
 }
 
-/** Replace `![](search-image:all)` and `![](search-image:K)` placeholders in
- *  markdown with real image URLs (or the top-grid sentinel). The model emits
- *  these so it — not the frontend — decides whether images go above the answer
- *  or float right of a specific paragraph. */
-export function resolveSearchImagePlaceholders(
+/** Build the authenticated same-origin image proxy URL with optional thumbnail fallback. */
+export function buildProxyImageUrl(imgSrc: string, thumbnailSrc?: string): string {
+  const params = new URLSearchParams();
+  params.set('url', imgSrc);
+  if (thumbnailSrc && isSafeUrl(thumbnailSrc) && thumbnailSrc !== imgSrc) {
+    params.set('fallback', thumbnailSrc);
+  }
+  return `/api/proxy/image?${params.toString()}`;
+}
+
+const SEARCH_IMAGE_ALL_RE = /!\[[^\]]*\]\(search-image:all\)\n?/g;
+const SEARCH_IMAGE_ANY_RE = /!\[[^\]]*\]\(search-image:(?:all|\d+)\)\n?/g;
+const SEARCH_IMAGE_INDEX_RE = /!\[[^\]]*\]\(search-image:(\d+)\)/g;
+
+/** Detect whether the model requested a top gallery (`search-image:all`),
+ *  inline floating images (`search-image:K`), or neither (auto top gallery).
+ *  Leaves valid inline `search-image:K` markers intact so marked's `renderer.image`
+ *  renders them safely (never escaping `<figure>` and never triggering in code fences). */
+export function detectSearchImageMode(
   text: string,
-  searchImages: SearchImageLike[] | undefined,
+  searchImages?: SearchImageLike[],
 ): { text: string; imageMode: ImageMode } {
   if (!text) return { text, imageMode: 'none' };
-  const placeholderAny = /!\[[^\]]*\]\(search-image:(?:all|\d+)\)/;
-  if (!placeholderAny.test(text)) return { text, imageMode: 'none' };
+  const masked = maskCodeBlocksForSourceParsing(text);
+  if (!SEARCH_IMAGE_ANY_RE.test(masked.text)) {
+    return { text, imageMode: 'none' };
+  }
+  SEARCH_IMAGE_ANY_RE.lastIndex = 0;
 
   if (!searchImages?.length) {
-    // Placeholders exist but image data hasn't arrived yet (or won't) — strip
-    // them so we don't render broken image markdown.
     return {
-      text: text.replace(/!\[[^\]]*\]\(search-image:(?:all|\d+)\)\n?/g, ''),
+      text: masked.restore(masked.text.replace(SEARCH_IMAGE_ANY_RE, '')),
       imageMode: 'none',
     };
   }
 
-  // Top grid: first image marker is `search-image:all`.
-  if (/!\[[^\]]*\]\(search-image:all\)/.test(text)) {
+  // Top grid wins over mixed inline markers to prevent duplicate photos.
+  if (SEARCH_IMAGE_ALL_RE.test(masked.text)) {
+    SEARCH_IMAGE_ALL_RE.lastIndex = 0;
     return {
-      text: text.replace(/!\[[^\]]*\]\(search-image:all\)\n?/g, ''),
+      text: masked.restore(masked.text.replace(SEARCH_IMAGE_ANY_RE, '')),
       imageMode: 'top',
     };
   }
 
-  // Inline: each `search-image:K` becomes a floating <figure>.
-  let mode: ImageMode = 'none';
-  const resolved = text.replace(/!\[[^\]]*\]\(search-image:(\d+)\)/g, (_, kStr: string) => {
-    const k = parseInt(kStr, 10) - 1;
-    const img = searchImages[k];
-    if (!img || !isSafeUrl(img.img_src)) return '';
-    mode = 'inline';
-    const safeAlt = escapeHtml(img.title || '');
-    const safeSrc = escapeHtml(img.img_src);
-    const safeSource = isSafeUrl(img.source_url) ? escapeHtml(img.source_url) : safeSrc;
-    return `<figure class="search-float-right"><a href="${safeSource}" target="_blank" rel="noopener"><img src="${safeSrc}" alt="${safeAlt}" loading="lazy" /></a></figure>`;
-  });
-  return { text: resolved, imageMode: mode };
+  let hasValidInline = false;
+  for (const match of masked.text.matchAll(SEARCH_IMAGE_INDEX_RE)) {
+    const idx = parseInt(match[1], 10) - 1;
+    const img = searchImages[idx];
+    if (img && isSafeUrl(img.img_src)) {
+      hasValidInline = true;
+      break;
+    }
+  }
+  if (hasValidInline) {
+    return { text, imageMode: 'inline' };
+  }
+
+  return {
+    text: masked.restore(masked.text.replace(SEARCH_IMAGE_ANY_RE, '')),
+    imageMode: 'none',
+  };
+}
+
+/** Backward-compatible alias for `detectSearchImageMode`. */
+export function resolveSearchImagePlaceholders(
+  text: string,
+  searchImages: SearchImageLike[] | undefined,
+): { text: string; imageMode: ImageMode } {
+  return detectSearchImageMode(text, searchImages);
 }
 
 /** Source info extracted from the Sources section */
@@ -532,28 +578,39 @@ function renderCitations(html: string, sources: SourceInfo[]): string {
   }));
 }
 
-export function renderMarkdown(text: string, sources?: SourceInfo[], chatId?: string): string {
+export function renderMarkdown(
+  text: string,
+  sources?: SourceInfo[],
+  chatId?: string,
+  searchImages?: SearchImageLike[],
+): string {
   if (!text) return '';
   _chatId = chatId ?? '';
-  // Render math before markdown to protect LaTeX from markdown parsing.
-  // KaTeX output is stashed behind sentinel placeholders so marked's renderer.html
-  // (which escapes raw HTML to block XSS) doesn't escape the trusted KaTeX spans.
-  const code: string[] = [];
-  const protectedText = text.replace(/(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\2[^\n]*(?:\n|$)|(`+)[^`]*?\3)/gm, (value) => {
-    code.push(value);
-    return `\u0000CODE${code.length - 1}\u0000`;
-  });
-  const math = renderMath(protectedText);
-  const mathText = math.text.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => code[Number(index)] ?? '');
-  const placeholders = math.placeholders;
-  let html = marked.parse(mathText) as string;
-  // Restore KaTeX HTML now that marked is done escaping raw HTML tokens.
-  if (placeholders.length) {
-    html = html.replace(KATEX_PLACEHOLDER_RE, (_, i) => placeholders[Number(i)] ?? '');
+  _searchImages = searchImages;
+  try {
+    // Render math before markdown to protect LaTeX from markdown parsing.
+    // KaTeX output is stashed behind sentinel placeholders so marked's renderer.html
+    // (which escapes raw HTML to block XSS) doesn't escape the trusted KaTeX spans.
+    const code: string[] = [];
+    const protectedText = text.replace(/(^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\2[^\n]*(?:\n|$)|(`+)[^`]*?\3)/gm, (value) => {
+      code.push(value);
+      return `\u0000CODE${code.length - 1}\u0000`;
+    });
+    const math = renderMath(protectedText);
+    const mathText = math.text.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => code[Number(index)] ?? '');
+    const placeholders = math.placeholders;
+    let html = marked.parse(mathText) as string;
+    // Restore KaTeX HTML now that marked is done escaping raw HTML tokens.
+    if (placeholders.length) {
+      html = html.replace(KATEX_PLACEHOLDER_RE, (_, i) => placeholders[Number(i)] ?? '');
+    }
+    // Catch any bare LaTeX that survived markdown parsing
+    html = renderBareLaTeX(html);
+    // Style citation markers (with source badges if available)
+    html = renderCitations(html, sources ?? []);
+    return html;
+  } finally {
+    _chatId = '';
+    _searchImages = undefined;
   }
-  // Catch any bare LaTeX that survived markdown parsing
-  html = renderBareLaTeX(html);
-  // Style citation markers (with source badges if available)
-  html = renderCitations(html, sources ?? []);
-  return html;
 }

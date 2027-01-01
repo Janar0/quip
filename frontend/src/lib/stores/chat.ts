@@ -48,6 +48,7 @@ export interface AttachmentInfo {
 
 export interface SearchImageInfo {
   img_src: string;
+  thumbnail_src?: string;
   source_url: string;
   title: string;
 }

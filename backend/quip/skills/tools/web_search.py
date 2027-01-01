@@ -55,6 +55,13 @@ CITATION RULES:
             "default": "",
             "help": "Only used when provider = searxng.",
         },
+        {
+            "key": "image_engines",
+            "label": "Image engines",
+            "type": "text",
+            "default": "",
+            "help": "Optional comma-separated SearXNG image engines. Leave empty to use SearXNG defaults.",
+        },
     ],
-    "default_settings": {"provider": "searxng", "tavily_api_key": "", "searxng_url": ""},
+    "default_settings": {"provider": "searxng", "tavily_api_key": "", "searxng_url": "", "image_engines": ""},
 }

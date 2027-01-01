@@ -25,6 +25,7 @@ from quip.routers.images import router as images_router
 from quip.routers.migrate import router as migrate_router
 from quip.routers.models import router as models_router
 from quip.routers.oidc import router as oidc_router
+from quip.routers.proxy import router as proxy_router
 from quip.routers.roki import router as roki_router
 from quip.routers.sandbox import router as sandbox_router
 from quip.routers.skills import router as skills_router
@@ -129,6 +130,7 @@ app.include_router(workspaces_router)
 app.include_router(voice_router)
 app.include_router(roki_router)
 app.include_router(oidc_router)
+app.include_router(proxy_router)
 
 
 @app.get("/health/live")
