@@ -163,6 +163,8 @@ it('replaces content and trailing text blocks on content_replace while preservin
 it('streams subagent_progress, subagent_result, subagent_error, and steering_applied into research snapshot', async () => {
   const chunk1 = 'a'.repeat(1500);
   const chunk2 = 'b'.repeat(1000);
+  const longResult = 'R'.repeat(900);
+  const longError = 'E'.repeat(750);
   await processSSEStream(events([
     ['chat', { chat_id: 'research-chat', message_id: 'answer', run_id: 'run-1', task_kind: 'research' }],
     ['subagent_spawned', { task_id: 'agent-1', kind: 'search', goal: 'Search facts' }],
@@ -170,16 +172,36 @@ it('streams subagent_progress, subagent_result, subagent_error, and steering_app
     ['subagent_progress', { task_id: 'agent-1', detail: chunk1 }],
     ['subagent_progress', { task_id: 'agent-1', detail: chunk2 }],
     ['subagent_progress', { task_id: 'agent-3', detail: 'early progress' }],
-    ['subagent_result', { task_id: 'agent-1', kind: 'search', goal: 'Search facts', result: { summary: 'Found 5 facts' } }],
-    ['subagent_error', { task_id: 'agent-2', message: 'Sandbox failed' }],
+    ['subagent_result', { task_id: 'agent-1', kind: 'search', goal: 'Search facts', result: { summary: longResult } }],
+    ['subagent_error', { task_id: 'agent-2', message: longError }],
     ['steering_applied', { id: 's-1', instruction: 'Focus on 2026 benchmarks' }],
     ['research_snapshot', {
       snapshot: {
         progress: [{ phase: 'searching', detail: 'Snapshot status' }],
         subagents: {
-          'agent-1': { task_id: 'agent-1', kind: 'search', status: 'done', goal: 'Search facts', detail: 'b'.repeat(100), result: 'Found 5 facts' },
-          'agent-2': { task_id: 'agent-2', kind: 'sandbox', status: 'error', goal: 'Run analysis', error: 'Sandbox failed' },
+          'agent-1': {
+            task_id: 'agent-1',
+            kind: 'search',
+            status: 'done',
+            goal: 'Search facts',
+            detail: 'b'.repeat(100),
+            result: longResult.slice(0, 600),
+          },
+          'agent-2': {
+            task_id: 'agent-2',
+            kind: 'sandbox',
+            status: 'error',
+            goal: 'Run analysis',
+            error: longError.slice(0, 500),
+          },
         },
+        sources: [],
+        truncated: false,
+      },
+    }],
+    ['research_snapshot', {
+      snapshot: {
+        progress: [{ phase: 'synthesizing', detail: 'Later snapshot without subagents' }],
         sources: [],
         truncated: false,
       },
@@ -192,7 +214,7 @@ it('streams subagent_progress, subagent_result, subagent_error, and steering_app
     kind: 'search',
     status: 'done',
     goal: 'Search facts',
-    result: 'Found 5 facts',
+    result: longResult,
   });
   expect(snapshot?.subagents?.['agent-1']?.detail).toBe('a'.repeat(1000) + 'b'.repeat(1000));
   expect(snapshot?.subagents?.['agent-1']?.detail?.length).toBe(2000);
@@ -201,9 +223,35 @@ it('streams subagent_progress, subagent_result, subagent_error, and steering_app
     kind: 'sandbox',
     status: 'error',
     goal: 'Run analysis',
-    error: 'Sandbox failed',
+    error: longError,
   });
-  expect(snapshot?.progress).toContainEqual({ phase: 'searching', detail: 'Snapshot status' });
+  expect(snapshot?.subagents?.['agent-3']).toMatchObject({
+    task_id: 'agent-3',
+    status: 'running',
+    detail: 'early progress',
+  });
+  expect(snapshot?.progress).toContainEqual({ phase: 'synthesizing', detail: 'Later snapshot without subagents' });
+  expect(snapshot?.progress).toContainEqual({ phase: 'steering', detail: 'Focus on 2026 benchmarks' });
+});
+
+it('deduplicates steering steps already present in incoming research_snapshot', async () => {
+  await processSSEStream(events([
+    ['chat', { chat_id: 'research-chat', message_id: 'answer', run_id: 'run-1', task_kind: 'research' }],
+    ['steering_applied', { id: 's-1', instruction: 'Focus on 2026 benchmarks' }],
+    ['research_snapshot', {
+      snapshot: {
+        progress: [
+          { phase: 'searching', detail: 'Snapshot status' },
+          { phase: 'steering', detail: 'Focus on 2026 benchmarks' },
+        ],
+      },
+    }],
+  ]));
+
+  const progress = get(messages).find((m) => m.id === 'answer')?.research?.snapshot.progress ?? [];
+  expect(progress.filter((step) => step.phase === 'steering')).toEqual([
+    { phase: 'steering', detail: 'Focus on 2026 benchmarks' },
+  ]);
 });
 
 it('creates placeholder subagent on early subagent_progress and records steering progress step', async () => {
@@ -224,8 +272,10 @@ it('creates placeholder subagent on early subagent_progress and records steering
   ]);
 });
 
-it('preserves longer live subagent detail, sources, and searchImages during research run polling projection', () => {
+it('preserves longer live subagent fields, un-synced subagents, steering steps, sources, and searchImages during research run polling projection', () => {
   const localLongDetail = 'x'.repeat(1200);
+  const localLongResult = 'y'.repeat(900);
+  const localLongError = 'z'.repeat(700);
   const existingMsg = {
     id: 'answer',
     chat_id: 'chat-1',
@@ -242,8 +292,11 @@ it('preserves longer live subagent detail, sources, and searchImages during rese
       cancelRequested: false,
       streamedContent: 'Draft',
       snapshot: {
+        progress: [{ phase: 'steering', detail: 'Compare EU and US rules' }],
         subagents: {
-          'agent-1': { task_id: 'agent-1', kind: 'search', status: 'running', goal: 'Search', detail: localLongDetail },
+          'agent-1': { task_id: 'agent-1', kind: 'search', status: 'done', goal: 'Search', detail: localLongDetail, result: localLongResult },
+          'agent-2': { task_id: 'agent-2', kind: 'sandbox', status: 'error', goal: 'Run', error: localLongError },
+          'agent-3': { task_id: 'agent-3', kind: 'search', status: 'running', goal: 'Early', detail: 'in flight' },
         },
       },
     },
@@ -257,8 +310,10 @@ it('preserves longer live subagent detail, sources, and searchImages during rese
       contextVersion: 1,
       cancelRequested: false,
       snapshot: {
+        progress: [{ phase: 'searching', detail: 'Server progress' }],
         subagents: {
-          'agent-1': { task_id: 'agent-1', kind: 'search', status: 'running', goal: 'Search', detail: 'x'.repeat(200) },
+          'agent-1': { task_id: 'agent-1', kind: 'search', status: 'done', goal: 'Search', detail: 'x'.repeat(200), result: 'y'.repeat(400) },
+          'agent-2': { task_id: 'agent-2', kind: 'sandbox', status: 'error', goal: 'Run', error: 'z'.repeat(300) },
         },
       },
       message: { id: 'answer', content: 'Draft updated', artifacts: [] },
@@ -267,6 +322,17 @@ it('preserves longer live subagent detail, sources, and searchImages during rese
     newResearchReportFreshness(existingMsg),
   );
   expect(projected.research?.snapshot.subagents?.['agent-1']?.detail).toBe(localLongDetail);
+  expect(projected.research?.snapshot.subagents?.['agent-1']?.result).toBe(localLongResult);
+  expect(projected.research?.snapshot.subagents?.['agent-2']?.error).toBe(localLongError);
+  expect(projected.research?.snapshot.subagents?.['agent-3']).toMatchObject({
+    task_id: 'agent-3',
+    status: 'running',
+    detail: 'in flight',
+  });
+  expect(projected.research?.snapshot.progress).toEqual([
+    { phase: 'searching', detail: 'Server progress' },
+    { phase: 'steering', detail: 'Compare EU and US rules' },
+  ]);
   expect(projected.sources).toEqual(existingMsg.sources);
   expect(projected.searchImages).toEqual(existingMsg.searchImages);
 });

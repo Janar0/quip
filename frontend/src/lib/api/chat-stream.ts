@@ -1,7 +1,7 @@
 /** Translate completion events into chat state; transport framing lives in sse.ts. */
 import { messages, chatList, activeChat, type ContentBlock, type MessageInfo, type ResearchSubAgentInfo, type SearchImageInfo, type ResearchRunInfo } from '$lib/stores/chat';
 import { extractStreamingArtifacts } from '$lib/utils/artifacts';
-import { mergeResearchSubagents } from './research-projection';
+import { mergeResearchSnapshot } from './research-projection';
 import { readSSE } from './sse';
 import type { Writable } from 'svelte/store';
 
@@ -267,14 +267,17 @@ export async function processSSEStream(
         updateResearchSnapshot(targetId, { sources: incoming }, streamMessages);
       } else if (currentEvent === 'research_snapshot') {
         const targetId = messageId || 'streaming';
-        streamMessages.update((msgs) => msgs.map((m) => {
-          if (m.id !== targetId || !m.research) return m;
-          const incoming = (data.snapshot ?? {}) as ResearchRunInfo['snapshot'];
-          const nextSnapshot = incoming.subagents
-            ? { ...incoming, subagents: mergeResearchSubagents(m.research.snapshot.subagents, incoming.subagents) }
-            : incoming;
-          return { ...m, research: { ...m.research, snapshot: nextSnapshot } };
-        }));
+        streamMessages.update((msgs) => msgs.map((m) => (
+          m.id === targetId && m.research
+            ? {
+                ...m,
+                research: {
+                  ...m.research,
+                  snapshot: mergeResearchSnapshot(m.research.snapshot, data.snapshot as ResearchRunInfo['snapshot']),
+                },
+              }
+            : m
+        )));
       } else if (currentEvent === 'run_status') {
         const targetId = messageId || 'streaming';
         streamMessages.update((msgs) => msgs.map((m) => m.id === targetId && m.research
