@@ -1,3 +1,12 @@
+/** Sanitize an artifact title into a safe download filename stem (preserving Unicode). */
+export function sanitizeFilename(title: string, fallback = 'artifact'): string {
+  const sanitized = title
+    .trim()
+    .replace(/[^\p{L}\p{N}_.-]+/gu, '_')
+    .replace(/^_+|_+$/g, '');
+  return sanitized || fallback;
+}
+
 /** Download content as a file. */
 export function downloadFile(filename: string, content: string, mime = 'text/plain'): void {
   const blob = new Blob([content], { type: mime });

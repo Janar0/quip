@@ -391,3 +391,47 @@ it('keeps up to 50 research sources and merges updated metadata in place by URL'
     domain: 's4.example.org',
   });
 });
+
+it('increments streamed artifact versions sequentially from prior chat messages', async () => {
+  messages.set([
+    {
+      id: 'earlier-assistant',
+      chat_id: 'chat-1',
+      role: 'assistant',
+      content: 'Earlier response',
+      created_at: '',
+      artifacts: [
+        {
+          id: 'art-1',
+          identifier: 'report',
+          type: 'code',
+          title: 'v1',
+          content: 'old',
+          version: 1,
+        },
+      ],
+    },
+    {
+      id: 'streaming',
+      chat_id: 'chat-1',
+      role: 'assistant',
+      content: '',
+      created_at: '',
+    },
+  ]);
+
+  await processSSEStream(events([
+    ['chat', { chat_id: 'chat-1', message_id: 'assistant-2' }],
+    ['content', { text: '<artifact identifier="report" type="code" title="v2">code</artifact>' }],
+    ['content', { text: ' trailing text' }],
+  ]));
+
+  const streamed = get(messages).find((m) => m.id === 'assistant-2');
+  expect(streamed?.artifacts).toHaveLength(1);
+  expect(streamed?.artifacts?.[0]).toMatchObject({
+    identifier: 'report',
+    title: 'v2',
+    content: 'code',
+    version: 2,
+  });
+});

@@ -17,13 +17,17 @@ def _parse_attrs(attr_str: str) -> dict[str, str]:
     return dict(_ATTR_RE.findall(attr_str))
 
 
-def extract_artifacts(content: str) -> tuple[list[dict], str]:
+def extract_artifacts(
+    content: str,
+    existing_versions: dict[str, int] | None = None,
+) -> tuple[list[dict], str]:
     """Extract <artifact> tags from content.
 
     Returns (artifacts, cleaned_content) where cleaned_content has
     artifact blocks removed (frontend renders them from the artifacts array).
     """
     artifacts: list[dict] = []
+    versions = dict(existing_versions or {})
 
     def replacer(match: re.Match) -> str:
         attrs = _parse_attrs(match.group(1))
@@ -33,6 +37,8 @@ def extract_artifacts(content: str) -> tuple[list[dict], str]:
         art_type = attrs.get("type", "code")
         title = attrs.get("title", "Artifact")
         language = attrs.get("language")
+        next_ver = versions.get(identifier, 0) + 1
+        versions[identifier] = next_ver
 
         artifact: dict = {
             "id": str(uuid4()),
@@ -40,7 +46,7 @@ def extract_artifacts(content: str) -> tuple[list[dict], str]:
             "type": art_type,
             "title": title,
             "content": body,
-            "version": 1,
+            "version": next_ver,
         }
         if language:
             artifact["language"] = language

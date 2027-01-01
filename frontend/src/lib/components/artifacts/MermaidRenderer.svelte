@@ -1,37 +1,71 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { theme } from '$lib/stores/theme';
 
   let { content }: { content: string } = $props();
   let container = $state<HTMLDivElement | undefined>(undefined);
   let error = $state('');
+  let renderSeq = 0;
 
-  onMount(async () => {
-    try {
-      const mermaid = (await import('mermaid')).default;
-      mermaid.initialize({
-        startOnLoad: false,
-        theme: 'dark',
-        themeVariables: {
-          darkMode: true,
-          background: 'transparent',
-          primaryColor: '#8b5cf6',
-          primaryTextColor: '#e0e0e0',
-          lineColor: '#555',
-        },
-      });
-      const id = `mermaid-${Math.random().toString(36).slice(2, 8)}`;
-      const { svg } = await mermaid.render(id, content);
-      if (container) container.innerHTML = svg;
-    } catch (e) {
-      error = String(e);
-    }
+  $effect(() => {
+    const currentContent = content;
+    const currentTheme = $theme;
+    const targetContainer = container;
+    if (!targetContainer) return;
+
+    const seq = ++renderSeq;
+    let cancelled = false;
+    error = '';
+
+    (async () => {
+      try {
+        const mermaid = (await import('mermaid')).default;
+        if (cancelled || seq !== renderSeq) return;
+        const isDark = currentTheme === 'dark';
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: isDark ? 'dark' : 'default',
+          themeVariables: isDark
+            ? {
+                darkMode: true,
+                background: 'transparent',
+                primaryColor: '#23252c',
+                primaryTextColor: '#f3f3f5',
+                primaryBorderColor: 'rgba(255, 255, 255, 0.14)',
+                lineColor: '#858996',
+                secondaryColor: '#1b1c21',
+                tertiaryColor: '#141519',
+              }
+            : {
+                darkMode: false,
+                background: 'transparent',
+                primaryColor: '#e9ebef',
+                primaryTextColor: '#121317',
+                primaryBorderColor: 'rgba(15, 17, 22, 0.16)',
+                lineColor: '#606472',
+                secondaryColor: '#f0f1f4',
+                tertiaryColor: '#f8f8fa',
+              },
+        });
+        const id = `mermaid-${seq}-${Math.random().toString(36).slice(2, 8)}`;
+        const { svg } = await mermaid.render(id, currentContent);
+        if (cancelled || seq !== renderSeq || !targetContainer) return;
+        targetContainer.innerHTML = svg;
+      } catch (e) {
+        if (cancelled || seq !== renderSeq) return;
+        error = String(e);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   });
 </script>
 
 {#if error}
   <div class="p-3">
-    <p class="text-xs text-error-400 mb-2">Mermaid render error</p>
-    <pre class="text-sm opacity-50 whitespace-pre-wrap">{content}</pre>
+    <p class="text-xs mb-2" style="color: var(--quip-error);">Mermaid render error</p>
+    <pre class="text-sm text-subtle whitespace-pre-wrap">{content}</pre>
   </div>
 {:else}
   <div bind:this={container} class="p-3 flex justify-center [&_svg]:max-w-full"></div>

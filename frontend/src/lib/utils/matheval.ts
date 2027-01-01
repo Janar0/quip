@@ -143,18 +143,21 @@ class Parser {
       const name = t.value.toLowerCase();
 
       // Function call
-      if (this.peek()?.type === 'lparen' && name in FUNCS) {
+      if (this.peek()?.type === 'lparen' && Object.hasOwn(FUNCS, name)) {
         this.next(); // consume (
         const arg = this.parseExpr();
         if (this.peek()?.type === 'rparen') this.next();
         return FUNCS[name](arg);
       }
 
-      // Constants
-      if (name in CONSTS) return CONSTS[name];
+      // Exact-case variable lookup
+      if (Object.hasOwn(this.vars, t.value)) return this.vars[t.value];
 
-      // Variables
-      if (name in this.vars) return this.vars[name];
+      // Lowercase variable lookup
+      if (Object.hasOwn(this.vars, name)) return this.vars[name];
+
+      // Constants
+      if (Object.hasOwn(CONSTS, name)) return CONSTS[name];
 
       throw new Error(`Unknown variable: ${t.value}`);
     }

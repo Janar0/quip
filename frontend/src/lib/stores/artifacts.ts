@@ -15,16 +15,19 @@ export const allArtifacts = derived(messages, ($msgs) => {
 });
 
 export const artifactVersions = derived(allArtifacts, ($all) => {
-  const chains = new Map<string, Artifact[]>();
-  for (const a of $all) {
-    const chain = chains.get(a.identifier);
-    if (chain) chain.push(a);
-    else chains.set(a.identifier, [a]);
+  const chains = new Map<string, Array<{ artifact: Artifact; order: number }>>();
+  $all.forEach((artifact, order) => {
+    const entry = { artifact, order };
+    const chain = chains.get(artifact.identifier);
+    if (chain) chain.push(entry);
+    else chains.set(artifact.identifier, [entry]);
+  });
+  const sorted = new Map<string, Artifact[]>();
+  for (const [identifier, entries] of chains.entries()) {
+    entries.sort((a, b) => a.artifact.version - b.artifact.version || a.order - b.order);
+    sorted.set(identifier, entries.map((e) => e.artifact));
   }
-  for (const chain of chains.values()) {
-    chain.sort((a, b) => a.version - b.version);
-  }
-  return chains;
+  return sorted;
 });
 
 export function selectArtifact(id: string) {

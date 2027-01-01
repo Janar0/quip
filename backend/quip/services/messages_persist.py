@@ -51,7 +51,32 @@ async def save_assistant_message(
                 chat = await db.get(Chat, UUID(chat_id))
                 if chat:
                     chat.updated_at = datetime.now(UTC)
-                artifacts, display_content = extract_artifacts(content)
+                existing_versions: dict[str, int] = {}
+                if "<artifact" in content:
+                    prior_result = await db.execute(
+                        select(Message.artifacts).where(
+                            Message.chat_id == UUID(chat_id),
+                            Message.id != UUID(assistant_msg_id),
+                            Message.artifacts.isnot(None),
+                        )
+                    )
+                    for (prior_artifacts,) in prior_result:
+                        if not isinstance(prior_artifacts, list):
+                            continue
+                        for art in prior_artifacts:
+                            if not isinstance(art, dict):
+                                continue
+                            identifier = art.get("identifier")
+                            version = art.get("version")
+                            if (
+                                isinstance(identifier, str)
+                                and identifier
+                                and isinstance(version, int)
+                                and not isinstance(version, bool)
+                                and version > existing_versions.get(identifier, 0)
+                            ):
+                                existing_versions[identifier] = version
+                artifacts, display_content = extract_artifacts(content, existing_versions=existing_versions)
                 msg.content = display_content
                 if artifacts:
                     msg.artifacts = artifacts

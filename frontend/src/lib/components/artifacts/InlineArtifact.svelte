@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Artifact } from '$lib/stores/chat';
   import { selectArtifact } from '$lib/stores/artifacts';
-  import { downloadFile, getExtension } from '$lib/utils/download';
+  import { downloadFile, getExtension, sanitizeFilename } from '$lib/utils/download';
   import { toast } from 'svelte-sonner';
   import { t } from 'svelte-i18n';
   import ArtifactRenderer from './ArtifactRenderer.svelte';
@@ -19,7 +19,7 @@
       : artifact.type === 'mermaid' ? '.mmd'
       : artifact.type === 'code' ? getExtension(artifact.language)
       : '.json';
-    const filename = (artifact.title || 'artifact').replace(/[^a-zA-Z0-9_-]/g, '_') + ext;
+    const filename = sanitizeFilename(artifact.title) + ext;
     downloadFile(filename, artifact.content);
   }
 </script>

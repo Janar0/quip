@@ -1,5 +1,6 @@
 <script lang="ts">
   import { evaluate } from '$lib/utils/matheval';
+  import { theme, type ThemeName } from '$lib/stores/theme';
 
   interface PlotParam {
     name: string;
@@ -18,10 +19,29 @@
     showGrid?: boolean;
   }
 
+  const PALETTE: Record<ThemeName, { bg: string; grid: string; axes: string; labels: string; curve: string }> = {
+    dark: {
+      bg: '#141519',
+      grid: '#272932',
+      axes: '#525663',
+      labels: '#9b9fa9',
+      curve: '#a5b4fc',
+    },
+    light: {
+      bg: '#ffffff',
+      grid: '#e5e7eb',
+      axes: '#9ca3af',
+      labels: '#585c68',
+      curve: '#4353c9',
+    },
+  };
+
   let { data }: { data: PlotData } = $props();
 
-  let canvas: HTMLCanvasElement;
+  let canvas = $state<HTMLCanvasElement | undefined>(undefined);
   let paramValues = $state<Record<string, number>>({});
+  let resizeTick = $state(0);
+  let palette = $derived(PALETTE[$theme]);
 
   // Initialize param defaults
   $effect(() => {
@@ -30,36 +50,66 @@
     paramValues = defaults;
   });
 
-  // Redraw on param or data change
+  // Redraw when split-pane or viewport resizes the canvas
   $effect(() => {
-    if (!canvas) return;
-    drawPlot();
+    const target = canvas;
+    if (!target || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      resizeTick += 1;
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
   });
 
-  function drawPlot() {
-    const ctx = canvas.getContext('2d');
+  // Redraw on param, data, theme, or resize change
+  $effect(() => {
+    const currentTheme = $theme;
+    void resizeTick;
+    void data.expression;
+    void data.xRange;
+    void data.yRange;
+    void data.showGrid;
+    const currentParams = { ...paramValues };
+    if (!canvas) return;
+    drawPlot(canvas, currentTheme, currentParams);
+  });
+
+  function drawPlot(
+    target: HTMLCanvasElement,
+    currentTheme: ThemeName,
+    currentParams: Record<string, number>,
+  ) {
+    const ctx = target.getContext('2d');
     if (!ctx) return;
+    const colors = PALETTE[currentTheme];
     const dpr = window.devicePixelRatio || 1;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+    const w = target.clientWidth;
+    const h = target.clientHeight;
+    if (w <= 0 || h <= 0) return;
+
+    target.width = w * dpr;
+    target.height = h * dpr;
     ctx.scale(dpr, dpr);
 
     ctx.clearRect(0, 0, w, h);
+
+    // Background
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, w, h);
 
     const [xMin, xMax] = data.xRange;
     const padding = 40;
     const plotW = w - padding * 2;
     const plotH = h - padding * 2;
+    if (plotW <= 0 || plotH <= 0) return;
 
     // Calculate points
     const points: [number, number][] = [];
-    const steps = plotW;
+    const steps = Math.max(1, plotW);
     for (let i = 0; i <= steps; i++) {
       const x = xMin + (xMax - xMin) * (i / steps);
       try {
-        const y = evaluate(data.expression, { ...paramValues, x });
+        const y = evaluate(data.expression, { ...currentParams, x });
         if (isFinite(y)) points.push([x, y]);
       } catch { /* skip bad point */ }
     }
@@ -76,13 +126,9 @@
     function toCanvasX(x: number) { return padding + ((x - xMin) / (xMax - xMin)) * plotW; }
     function toCanvasY(y: number) { return padding + ((yMax - y) / (yMax - yMin)) * plotH; }
 
-    // Background
-    ctx.fillStyle = '#111';
-    ctx.fillRect(0, 0, w, h);
-
     // Grid
     if (data.showGrid !== false) {
-      ctx.strokeStyle = '#2a2a2a';
+      ctx.strokeStyle = colors.grid;
       ctx.lineWidth = 0.5;
       for (let i = 0; i <= 10; i++) {
         const x = xMin + (xMax - xMin) * (i / 10);
@@ -97,7 +143,7 @@
     }
 
     // Axes
-    ctx.strokeStyle = '#555';
+    ctx.strokeStyle = colors.axes;
     ctx.lineWidth = 1;
     if (yMin <= 0 && yMax >= 0) {
       const y0 = toCanvasY(0);
@@ -109,7 +155,7 @@
     }
 
     // Curve
-    ctx.strokeStyle = '#8b5cf6';
+    ctx.strokeStyle = colors.curve;
     ctx.lineWidth = 2;
     ctx.beginPath();
     let started = false;
@@ -123,7 +169,7 @@
     ctx.stroke();
 
     // Axis labels
-    ctx.fillStyle = '#666';
+    ctx.fillStyle = colors.labels;
     ctx.font = '11px system-ui';
     ctx.textAlign = 'center';
     for (let i = 0; i <= 10; i += 2) {
@@ -142,10 +188,11 @@
   <div class="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-1 px-4 py-2">
     {#each data.params as param}
       <label class="text-xs space-y-0.5">
-        <span class="opacity-50">{param.label ?? param.name}: <strong>{paramValues[param.name] ?? param.default}</strong></span>
+        <span class="text-muted">{param.label ?? param.name}: <strong>{paramValues[param.name] ?? param.default}</strong></span>
         <input
           type="range"
-          class="w-full accent-purple-500"
+          class="w-full"
+          style="accent-color: {palette.curve};"
           min={param.min}
           max={param.max}
           step={param.step}
@@ -158,4 +205,4 @@
 
 <canvas bind:this={canvas} class="w-full" style="height: 300px;"></canvas>
 
-<p class="text-center text-xs opacity-40 py-1.5">y = {data.expression}</p>
+<p class="text-center text-xs text-subtle py-1.5">y = {data.expression}</p>

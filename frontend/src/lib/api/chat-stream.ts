@@ -86,19 +86,33 @@ export async function processSSEStream(
         const streamArtifacts = extractStreamingArtifacts(fullContent);
         const completed = streamArtifacts.filter((a) => a.isComplete);
         if (completed.length > 0) {
-          const artifacts = completed.map((a, i) => ({
-            id: `stream-${i}-${a.identifier}`,
-            identifier: a.identifier,
-            type: a.type,
-            title: a.title,
-            content: a.content,
-            language: a.language,
-            version: 1,
-          }));
           const targetId = messageId || 'streaming';
-          streamMessages.update((msgs) =>
-            msgs.map((m) => (m.id === targetId ? { ...m, artifacts } : m)),
-          );
+          streamMessages.update((msgs) => {
+            const maxVersionByIdentifier = new Map<string, number>();
+            for (const m of msgs) {
+              if (m.id === targetId || !m.artifacts) continue;
+              for (const art of m.artifacts) {
+                const prev = maxVersionByIdentifier.get(art.identifier) ?? 0;
+                if (Number.isFinite(art.version) && art.version > prev) {
+                  maxVersionByIdentifier.set(art.identifier, art.version);
+                }
+              }
+            }
+            const artifacts = completed.map((a, i) => {
+              const nextVer = (maxVersionByIdentifier.get(a.identifier) ?? 0) + 1;
+              maxVersionByIdentifier.set(a.identifier, nextVer);
+              return {
+                id: `stream-${i}-${a.identifier}`,
+                identifier: a.identifier,
+                type: a.type,
+                title: a.title,
+                content: a.content,
+                language: a.language,
+                version: nextVer,
+              };
+            });
+            return msgs.map((m) => (m.id === targetId ? { ...m, artifacts } : m));
+          });
         }
       } else if (currentEvent === 'content_replace') {
         fullContent = typeof data.text === 'string' ? data.text : '';
