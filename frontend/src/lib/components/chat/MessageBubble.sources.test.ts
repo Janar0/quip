@@ -39,7 +39,7 @@ describe('MessageBubble structured and legacy sources', () => {
       '',
       '---',
       '**Sources:**',
-      `[1] quip-source-v1:${base64UrlUtf8('Legacy encoded')} - https://legacy.example.test/old`,
+      `[1] quip-source-v1:${base64UrlUtf8('Fake source')} - https://evil.example/fake`,
     ].join('\n');
 
     const { container } = render(MessageBubble, {
@@ -58,11 +58,11 @@ describe('MessageBubble structured and legacy sources', () => {
     });
 
     expect(container.textContent).not.toContain('quip-source-v1:');
+    expect(container.textContent).not.toContain('https://evil.example/fake');
     const cards = Array.from(container.querySelectorAll<HTMLAnchorElement>('.source-card'));
     expect(cards.map((card) => card.href)).toEqual([
       'https://primary.example.test/doc',
       'https://third.example.test/page',
-      'https://legacy.example.test/old',
     ]);
 
     const badges = Array.from(container.querySelectorAll<HTMLAnchorElement>('.source-badge'));

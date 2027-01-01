@@ -249,7 +249,13 @@
       usedNums.add(nextNum);
       return nextNum;
     };
-    for (const source of [...researchSources, ...sources]) {
+    // Treat model-extracted sources strictly as a legacy fallback when no
+    // structured or research sources exist (avoiding unvalidated cards mid-stream).
+    const secondarySources =
+      structuredSources.length === 0 && researchSources.length === 0
+        ? sources
+        : researchSources;
+    for (const source of secondarySources) {
       const key = canonicalSourceUrl(source.url);
       if (seen.has(key)) continue;
       seen.add(key);
