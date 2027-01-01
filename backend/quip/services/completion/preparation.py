@@ -1,5 +1,6 @@
 """Request preparation: tenant-scoped attachments, model policy and provider history."""
 
+import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +26,8 @@ from quip.services.sandbox import sandbox_manager
 from quip.services.workspaces import ensure_personal_workspace, get_workspace_for_user
 
 logger = logging.getLogger(__name__)
+DEFAULT_MAX_TOKENS = 16384
+MAX_AUTO_OUTPUT_TOKENS = 32768
 
 
 async def check_budget(user: User, db: AsyncSession, *, session_factory) -> None:
@@ -177,6 +180,75 @@ def _validate_model(model_id: str) -> dict:
     return cached
 
 
+def validate_model_whitelist(model_id: str) -> None:
+    """Reject models excluded by a non-empty administrator whitelist."""
+    whitelist_raw = get_setting("model_whitelist", "")
+    if not whitelist_raw:
+        return
+    try:
+        whitelist = json.loads(whitelist_raw)
+    except (json.JSONDecodeError, TypeError):
+        return
+    if isinstance(whitelist, list) and whitelist:
+        whitelist_set = {str(item) for item in whitelist if item}
+        if whitelist_set and model_id not in whitelist_set:
+            raise HTTPException(
+                status_code=403,
+                detail="Model is not allowed by administrator policy",
+            )
+
+
+def _estimate_message_tokens(msg: dict) -> int:
+    """Estimate tokens for plain-text or multimodal list message content."""
+    content = msg.get("content")
+    if isinstance(content, str):
+        return len(content) // 4
+    if isinstance(content, list):
+        tokens = 0
+        text_chars = 0
+        for part in content:
+            if isinstance(part, str):
+                text_chars += len(part)
+                continue
+            if not isinstance(part, dict):
+                continue
+            part_type = part.get("type")
+            if part_type == "text":
+                text_chars += len(part.get("text") or "")
+            elif part_type == "image_url":
+                tokens += 1000
+            elif part_type == "video_url":
+                tokens += 4000
+        return tokens + text_chars // 4
+    return 0
+
+
+def resolve_max_tokens(
+    requested: int | None,
+    model_info: dict,
+    estimated_prompt_tokens: int = 0,
+) -> int:
+    """Resolve output token budget from request, model capability, and context headroom."""
+    model_cap = int(model_info.get("max_completion_tokens") or 0)
+    context_length = int(model_info.get("context_length") or 0)
+
+    if requested is not None and requested > 0:
+        target = int(requested)
+    elif model_cap > 0:
+        target = min(model_cap, MAX_AUTO_OUTPUT_TOKENS)
+    else:
+        target = DEFAULT_MAX_TOKENS
+
+    if model_cap > 0:
+        target = min(target, model_cap)
+
+    if context_length > 0:
+        headroom = max(context_length - max(estimated_prompt_tokens, 0), min(1024, context_length))
+        target = min(target, headroom)
+
+    return max(target, 1)
+
+
 def _truncate_history(
     history: list[dict],
     model_info: dict,
@@ -185,8 +257,8 @@ def _truncate_history(
 ) -> list[dict]:
     """Truncate oldest messages if estimated tokens exceed context_length.
 
-    Uses a rough heuristic: chars / 4 ≈ tokens. Preserves system prompt at
-    the front and truncates from the oldest non-system message.
+    Uses a rough heuristic: chars / 4 ≈ tokens (plus fixed multimodal media costs).
+    Preserves system prompt at the front and truncates from the oldest non-system message.
     """
     context_length = model_info.get("context_length", 0)
     if context_length <= 0:
@@ -196,9 +268,7 @@ def _truncate_history(
     if available <= 0:
         return history
 
-    # Estimate total tokens
-    total_chars = sum(len(m.get("content", "") or "") for m in history)
-    estimated_tokens = total_chars // 4
+    estimated_tokens = sum(_estimate_message_tokens(m) for m in history)
 
     if estimated_tokens <= available:
         return history
@@ -213,8 +283,8 @@ def _truncate_history(
     pinned = non_system[-1:] if non_system else []
     trimmed = non_system[:-1]
     while trimmed:
-        current_chars = sum(len(m.get("content", "") or "") for m in system_msgs + trimmed + pinned)
-        if current_chars // 4 <= available:
+        current_tokens = sum(_estimate_message_tokens(m) for m in system_msgs + trimmed + pinned)
+        if current_tokens <= available:
             break
         trimmed.pop(0)  # remove oldest
 
@@ -242,6 +312,7 @@ class PreparedPrompt:
     tool_gating_enabled: bool
     locale: str
     location: str
+    max_tokens: int = DEFAULT_MAX_TOKENS
 
     @property
     def is_ollama(self) -> bool:
@@ -261,9 +332,11 @@ async def prepare_prompt(
     workspace: Workspace,
     db: AsyncSession,
     regenerate: bool = False,
+    max_tokens: int | None = None,
 ) -> PreparedPrompt:
     """Build the shared provider context before admitting any new chat turn."""
     effective_model = _resolve_model(model, search_mode=search_mode)
+    validate_model_whitelist(effective_model)
     model_info = _validate_model(effective_model)
     api_key = get_setting("openrouter_api_key")
     is_ollama = effective_model.startswith("ollama/")
@@ -301,8 +374,10 @@ async def prepare_prompt(
         )
     if system_prompt:
         history.insert(0, {"role": "system", "content": system_prompt})
+    estimated_prompt_tokens = sum(_estimate_message_tokens(m) for m in history)
+    effective_max_tokens = resolve_max_tokens(max_tokens, model_info, estimated_prompt_tokens)
     return PreparedPrompt(
-        _truncate_history(history, model_info),
+        _truncate_history(history, model_info, max_output_tokens=effective_max_tokens),
         effective_model,
         model_info,
         api_key,
@@ -311,6 +386,7 @@ async def prepare_prompt(
         tool_gating_enabled,
         locale,
         location,
+        effective_max_tokens,
     )
 
 

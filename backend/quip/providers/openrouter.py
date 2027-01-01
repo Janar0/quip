@@ -82,7 +82,7 @@ def _inject_cache_control(messages: list[dict]) -> list[dict]:
     return msgs
 
 
-DEFAULT_MAX_TOKENS = 4096
+DEFAULT_MAX_TOKENS = 16384
 
 
 def build_request_body(

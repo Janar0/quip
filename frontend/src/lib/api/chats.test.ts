@@ -515,3 +515,14 @@ it('regenerateMessage updates branchSelections on chat event', async () => {
   await regenerateMessage('chat-1', origAsstId);
   expect(get(branchSelections)[userId]).toBe(newAsstId);
 });
+
+it('does not hardcode max_tokens in streamChat requests', async () => {
+  request.mockImplementation(async (path) => path === '/api/chat/completions'
+    ? new Response('')
+    : Response.json([]));
+
+  await streamChat('Long response');
+
+  const completionCall = request.mock.calls.find(([path]) => path === '/api/chat/completions');
+  expect(JSON.parse(completionCall?.[1]?.body as string)).not.toHaveProperty('max_tokens');
+});

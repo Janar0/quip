@@ -133,7 +133,7 @@ class StreamOrchestrator:
         self,
         chat_id: str,
         user_id,
-        max_rounds: int = 12,
+        max_rounds: int = 20,
     ) -> AsyncGenerator[str, None]:
         """Main streaming loop. Yields SSE-formatted strings."""
         sandbox = None
@@ -150,6 +150,7 @@ class StreamOrchestrator:
             if self.search_mode and not final_round:
                 tools = self._filter_search_tools(tools, searches_used, reads_used)
             accumulated_tool_calls = []
+            round_finish_reason: str | None = None
 
             async for item in self._stream_chunks(tools):
                 if isinstance(item, str):
@@ -184,6 +185,7 @@ class StreamOrchestrator:
                     continue
 
                 if ev_type == "finish":
+                    round_finish_reason = data.get("reason")
                     yield sse_event(ev_type, data)
                     continue
 
@@ -197,6 +199,46 @@ class StreamOrchestrator:
                     {"error": "Search answer requested another tool after synthesis began."},
                 )
                 return
+
+            if round_finish_reason == "length":
+                truncated_calls = []
+                for tc in accumulated_tool_calls:
+                    try:
+                        json.loads(tc.function_arguments)
+                    except (json.JSONDecodeError, TypeError):
+                        truncated_calls.append(tc)
+                if truncated_calls:
+                    truncated_names = ", ".join(tc.function_name or "unknown" for tc in truncated_calls)
+                    for tc in truncated_calls:
+                        error_payload = json.dumps(
+                            {
+                                "error": (
+                                    f"Tool call '{tc.function_name}' arguments were truncated before completing "
+                                    "(output token limit reached). Break the operation into smaller chunks and retry."
+                                )
+                            }
+                        )
+                        yield sse_event(
+                            "tool_result",
+                            {
+                                "id": tc.id,
+                                "name": tc.function_name,
+                                "result": error_payload,
+                                "status": "error",
+                            },
+                        )
+                    self.messages.append(
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Your previous tool call ({truncated_names}) was cut off because it hit the output "
+                                "token limit, producing incomplete JSON arguments. Do not retry the same oversized "
+                                "call. Instead, break the content into smaller chunks and write or update it "
+                                "incrementally across multiple smaller tool calls."
+                            ),
+                        }
+                    )
+                    continue
 
             # Build assistant API message with tool_calls
             assistant_api_msg: dict = {"role": "assistant"}

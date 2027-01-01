@@ -489,7 +489,6 @@ export async function streamChat(
   try {
     const body: Record<string, unknown> = {
       chat_id: chatId || null, model, message: text,
-      max_tokens: 4096,
     };
     if (fileIds?.length) body.file_ids = fileIds;
     if (workspaceId) body.workspace_id = workspaceId;

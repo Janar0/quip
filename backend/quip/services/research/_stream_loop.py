@@ -5,6 +5,8 @@ from datetime import UTC
 
 from quip.providers import ollama, openrouter
 from quip.providers.openrouter import UsageInfo
+from quip.routers.models import get_cached_model
+from quip.services.completion.preparation import resolve_max_tokens
 from quip.services.research.sources import validated_search_sources
 from quip.services.sandbox import sandbox_manager
 from quip.services.tools import (
@@ -19,6 +21,8 @@ logger = logging.getLogger(__name__)
 async def _stream(session, messages, tools):
     """Provider-agnostic streaming wrapper."""
     session.ensure_can_start_call()
+    model_info = get_cached_model(session.model) or {}
+    max_tokens = resolve_max_tokens(None, model_info)
     if session.is_ollama:
         ollama_model = session.model.removeprefix("ollama/")
         return ollama.stream_completion(
@@ -26,12 +30,14 @@ async def _stream(session, messages, tools):
             model=ollama_model,
             base_url=session.ollama_url,
             tools=tools,
+            max_tokens=max_tokens,
         )
     return openrouter.stream_completion(
         messages=messages,
         model=session.model,
         api_key=session.api_key,
         tools=tools,
+        max_tokens=max_tokens,
     )
 
 

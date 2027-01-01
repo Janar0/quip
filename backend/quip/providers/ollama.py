@@ -8,6 +8,7 @@ import httpx
 from quip.providers.types import StreamChunk, ToolCallDelta, UsageInfo
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
+DEFAULT_MAX_TOKENS = 16384
 
 
 async def stream_completion(
@@ -25,7 +26,7 @@ async def stream_completion(
         "model": model,
         "messages": messages,
         "stream": True,
-        "options": {"temperature": temperature, "num_predict": max_tokens or 4096},
+        "options": {"temperature": temperature, "num_predict": max_tokens or DEFAULT_MAX_TOKENS},
     }
     if tools:
         body["tools"] = tools

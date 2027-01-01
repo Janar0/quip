@@ -92,7 +92,18 @@ def get_cached_model(model_id: str) -> dict | None:
 
 
 def get_default_model() -> dict | None:
-    """Return the first available model as a fallback."""
+    """Return the configured default model, falling back to the first cached model."""
+    configured = get_setting("default_model", "").strip()
+    if configured:
+        cached = get_cached_model(configured)
+        if cached:
+            return cached
+        return {
+            "id": configured,
+            "name": configured,
+            "context_length": 0,
+            "supports_tools": True,
+        }
     models = get_cached_models()
     return models[0] if models else None
 
@@ -120,6 +131,7 @@ async def get_available_models(
                         "id": m.get("id", ""),
                         "name": m.get("name", ""),
                         "context_length": m.get("context_length", 0),
+                        "max_completion_tokens": int((m.get("top_provider") or {}).get("max_completion_tokens") or 0),
                         "pricing": {
                             "prompt": pricing.get("prompt", "0"),
                             "completion": pricing.get("completion", "0"),

@@ -217,9 +217,10 @@ async def _generate(prompt, *, chat_event, chat, user, request, identity_query=N
         loaded_skills=set(),
         supports_tools=prompt.model_info.get("supports_tools", True),
         context_length=prompt.model_info.get("context_length", 0),
+        max_tokens=prompt.max_tokens,
     )
     result = StreamResult()
-    frames = orchestrator.run(chat_id=str(chat.id), user_id=user.id, max_rounds=8 if prompt.search_mode else 12)
+    frames = orchestrator.run(chat_id=str(chat.id), user_id=user.id, max_rounds=8 if prompt.search_mode else 20)
     stream_gen = result.stream(
         frames,
         prompt=prompt,
@@ -433,6 +434,7 @@ class CompletionService:
             chat=chat,
             workspace=workspace,
             db=db,
+            max_tokens=req.max_tokens,
         )
         assistant_msg, run, attachments = await admit_chat_turn(
             req=req,
