@@ -98,7 +98,17 @@ describe('ChatInput unified composer', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'research.mode' }));
 
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.getByText('research.mode')).toBeTruthy();
+    const chipLabel = screen.getByText('research.mode');
+    const chip = chipLabel.parentElement;
+    const dismissBtn = screen.getByRole('button', { name: 'common.close' });
+    const rightGroup = screen.getByRole('button', { name: 'chat.sendMessage' }).parentElement;
+    expect(chip?.classList.contains('min-w-0')).toBe(true);
+    expect(chip?.classList.contains('shrink-0')).toBe(false);
+    expect(chipLabel.classList.contains('truncate')).toBe(true);
+    expect(chipLabel.classList.contains('whitespace-nowrap')).toBe(false);
+    expect(dismissBtn.classList.contains('shrink-0')).toBe(true);
+    expect(rightGroup?.classList.contains('min-w-0')).toBe(true);
+    expect(rightGroup?.classList.contains('shrink-0')).toBe(false);
 
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Investigate this' } });
     await fireEvent.click(screen.getByRole('button', { name: 'chat.sendMessage' }));

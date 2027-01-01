@@ -455,17 +455,17 @@
 
           {#if deepResearch && $researchEnabled}
             <div
-              class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full text-xs font-medium shrink-0"
+              class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full text-xs font-medium min-w-0 max-w-full"
               style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border-strong); color: var(--quip-text);"
             >
               <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="11" cy="11" r="7"/>
                 <path d="m21 21-4.35-4.35"/>
               </svg>
-              <span class="whitespace-nowrap">{$t('research.mode')}</span>
+              <span class="truncate min-w-0">{$t('research.mode')}</span>
               <button
                 type="button"
-                class="inline-flex items-center justify-center w-4 h-4 rounded-full transition-colors quip-theme-hover cursor-pointer"
+                class="inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-colors quip-theme-hover cursor-pointer"
                 style="color: var(--quip-text-dim);"
                 onclick={() => (deepResearch = false)}
                 aria-label={$t('common.close')}
@@ -497,7 +497,7 @@
         </div>
 
         <!-- Model selector & Send / Stop -->
-        <div class="flex items-center gap-1.5 shrink-0 min-w-0">
+        <div class="flex items-center gap-1.5 min-w-0">
           <ModelSelector variant="composer" />
           {#if $isStreaming}
             <button

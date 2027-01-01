@@ -299,13 +299,13 @@
   </div>
 {/snippet}
 
-<div class="flex items-center min-w-0" bind:this={rootEl}>
+<div class="flex items-center min-w-0 max-w-full" bind:this={rootEl}>
   {#if !loaded && models.length === 0}
-    <span class="text-xs text-muted">{$t('models.loading')}</span>
+    <span class="text-xs text-muted truncate">{$t('models.loading')}</span>
   {:else if models.length === 0}
-    <span class="text-xs text-muted">{$t('models.noModels')}</span>
+    <span class="text-xs text-muted truncate">{$t('models.noModels')}</span>
   {:else}
-    <div class="relative min-w-0">
+    <div class="relative min-w-0 max-w-full">
       <button
         type="button"
         class="quip-model-trigger"
@@ -319,7 +319,7 @@
         {#if iconUrl}
           <img src={iconUrl} alt={providerLabel} class="quip-provider-icon" onerror={() => markMissed(currentSlug)} />
         {/if}
-        <span class="truncate max-w-[160px] sm:max-w-[220px]">{shortName(selectedInfo)}</span>
+        <span class="truncate min-w-0 max-w-[160px] sm:max-w-[220px]">{shortName(selectedInfo)}</span>
         <svg
           class="w-3.5 h-3.5 shrink-0 transition-transform"
           viewBox="0 0 24 24"

@@ -114,6 +114,22 @@ describe('ModelSelector', () => {
     expect(screen.queryByRole('button', { name: 'models.setDefault' })).toBeNull();
   });
 
+  it('allows the trigger wrappers and label to shrink and truncate inside narrow flex rows', () => {
+    render(ModelSelector);
+    const trigger = screen.getByRole('button', { name: /GPT-4o/i });
+    const innerWrapper = trigger.parentElement;
+    const rootWrapper = innerWrapper?.parentElement;
+    const label = screen.getByText('GPT-4o');
+
+    expect(rootWrapper?.classList.contains('min-w-0')).toBe(true);
+    expect(rootWrapper?.classList.contains('max-w-full')).toBe(true);
+    expect(rootWrapper?.classList.contains('shrink-0')).toBe(false);
+    expect(innerWrapper?.classList.contains('min-w-0')).toBe(true);
+    expect(innerWrapper?.classList.contains('max-w-full')).toBe(true);
+    expect(label.classList.contains('truncate')).toBe(true);
+    expect(label.classList.contains('min-w-0')).toBe(true);
+  });
+
   it('sends the model selected in the UI and stores the streamed response', async () => {
     render(ModelSelector);
     await fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
