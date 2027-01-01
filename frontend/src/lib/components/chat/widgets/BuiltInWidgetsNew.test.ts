@@ -178,7 +178,12 @@ describe('Built-in new native widgets', () => {
     expect(up.getByText('Market Cap')).toBeTruthy();
     expect(up.getByText('3.2T')).toBeTruthy();
     expect(up.container.querySelector('[data-direction="up"]')).toBeTruthy();
-    assertNoNaNCoords(up.container.querySelector('svg'));
+    const upSvg = up.container.querySelector('svg');
+    expect(upSvg?.getAttribute('role')).toBe('img');
+    expect(upSvg?.getAttribute('aria-label')).toBe('Price trend sparkline');
+    expect(upSvg?.getAttribute('aria-hidden')).toBeNull();
+    expect(up.container.querySelector('.wf-chart')?.getAttribute('aria-label')).toBeNull();
+    assertNoNaNCoords(upSvg);
     cleanup();
 
     const down = render(WidgetCard, {
@@ -295,5 +300,29 @@ describe('Built-in new native widgets', () => {
     await fireEvent.click(docsItem);
     expect(docsItem.getAttribute('aria-checked')).toBe('false');
     expect(container.textContent).toContain('1/3');
+  });
+
+  it('renders and toggles checklist cleanly when LLM emits duplicate item ids', async () => {
+    const { container, getByRole } = render(WidgetCard, {
+      props: {
+        templateName: 'checklist',
+        data: {
+          title: 'Duplicate IDs',
+          items: [
+            { id: '1', label: 'First item', checked: false },
+            { id: '1', label: 'Second item', checked: false },
+          ],
+        },
+      },
+    });
+
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).toContain('0/2');
+
+    const second = getByRole('checkbox', { name: /Second item/i });
+    await fireEvent.click(second);
+    expect(second.getAttribute('aria-checked')).toBe('true');
+    expect(container.textContent).toContain('1/2');
+    expect(getByRole('checkbox', { name: /First item/i }).getAttribute('aria-checked')).toBe('false');
   });
 });

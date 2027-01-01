@@ -154,13 +154,13 @@
   </div>
 
   {#if sparkline}
-    <div class="wf-chart wf-{direction}" aria-label="Price trend sparkline">
+    <div class="wf-chart wf-{direction}">
       <svg
         viewBox="0 0 {CHART_W} {CHART_H}"
         preserveAspectRatio="none"
         class="wf-svg"
         role="img"
-        aria-hidden="true"
+        aria-label="Price trend sparkline"
       >
         <polygon points={sparkline.areaPoints} class="wf-area" />
         <polyline

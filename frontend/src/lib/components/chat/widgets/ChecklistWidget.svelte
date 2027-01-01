@@ -40,7 +40,7 @@
     return data.items
       .filter((raw): raw is Record<string, unknown> => Boolean(raw && typeof raw === 'object'))
       .map((raw, idx) => ({
-        key: toText(raw.id) || `${idx}-${toText(raw.label)}`,
+        key: `${idx}-${toText(raw.id) || toText(raw.label)}`,
         label: toText(raw.label),
         detail: toText(raw.detail),
         initialChecked: Boolean(raw.checked),
