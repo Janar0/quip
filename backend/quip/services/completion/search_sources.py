@@ -50,13 +50,27 @@ def _canonical_http_url(value: object) -> tuple[str, str, str] | None:
         return None
     if ":" in hostname:
         try:
-            ipaddress.IPv6Address(hostname)
+            ip = ipaddress.IPv6Address(hostname)
         except ValueError:
+            return None
+        if not ip.is_global:
             return None
         netloc_host = f"[{host}]"
     else:
         if not re.fullmatch(r"[a-z0-9.-]+", host) or host.startswith(".") or ".." in host:
             return None
+        host_check = host.rstrip(".")
+        if (
+            host_check in {"localhost", "localhost.localdomain"}
+            or host_check.endswith(".localhost")
+            or host_check.endswith(".local")
+        ):
+            return None
+        try:
+            if not ipaddress.ip_address(host_check).is_global:
+                return None
+        except ValueError:
+            pass
         netloc_host = host
 
     if port == (80 if scheme == "http" else 443):
@@ -64,6 +78,84 @@ def _canonical_http_url(value: object) -> tuple[str, str, str] | None:
     netloc = netloc_host + (f":{port}" if port is not None else "")
     canonical = urlunsplit((scheme, netloc, parsed.path or "/", parsed.query, ""))
     return canonical, host, candidate
+
+
+def _normalize_title(raw_title: object) -> str:
+    title = raw_title.strip() if isinstance(raw_title, str) else ""
+    return " ".join(title.split())[:300]
+
+
+class SourceRegistry:
+    """Turn-scoped registry assigning deterministic 1-based citation IDs."""
+
+    def __init__(self, max_sources: int = 50) -> None:
+        self.max_sources = max(1, max_sources)
+        self._by_key: dict[str, dict] = {}
+        self._entries: list[dict] = []
+
+    def _register_with_status(self, url: object, title: object = None) -> tuple[int | None, bool]:
+        canonical = _canonical_http_url(url)
+        if canonical is None:
+            return None, False
+        dedupe_key, host, clean_url = canonical
+        domain = host.removeprefix("www.")
+        normalized_title = _normalize_title(title)
+
+        existing = self._by_key.get(dedupe_key)
+        if existing is not None:
+            if (
+                normalized_title
+                and existing["title"] != normalized_title
+                and existing["title"] in {"", existing["domain"], host, existing["url"]}
+            ):
+                existing["title"] = normalized_title
+                return existing["num"], True
+            return existing["num"], False
+
+        if len(self._entries) >= self.max_sources:
+            return None, False
+
+        entry = {
+            "num": len(self._entries) + 1,
+            "title": normalized_title or domain,
+            "url": clean_url,
+            "domain": domain,
+        }
+        self._by_key[dedupe_key] = entry
+        self._entries.append(entry)
+        return entry["num"], True
+
+    def register(self, url: str, title: str | None = None) -> int | None:
+        num, _ = self._register_with_status(url, title)
+        return num
+
+    def annotate_web_search(self, parsed: dict) -> bool:
+        if not isinstance(parsed, dict) or parsed.get("status") not in {"success", "partial"}:
+            return False
+        rows = parsed.get("results")
+        if not isinstance(rows, list):
+            return False
+        changed = False
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            num, updated = self._register_with_status(row.get("url"), row.get("title"))
+            if num is not None:
+                row["citation_id"] = num
+                changed = changed or updated
+        return changed
+
+    def annotate_read_url(self, parsed: dict) -> bool:
+        if not isinstance(parsed, dict) or parsed.get("error"):
+            return False
+        num, updated = self._register_with_status(parsed.get("url"), parsed.get("title"))
+        if num is not None:
+            parsed["citation_id"] = num
+            return updated
+        return False
+
+    def to_list(self) -> list[dict]:
+        return [dict(entry) for entry in self._entries]
 
 
 def _source_metadata(tool_executions: list[dict] | None) -> list[tuple[str, str]]:

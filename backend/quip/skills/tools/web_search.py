@@ -30,15 +30,9 @@ WORKFLOW:
 - If the status is `partial`, use only the returned source links and disclose missing retrieval when it affects the answer.
 
 CITATION RULES:
-- Cite every claim from search results inline with [1], [2], etc.
-- At the end, append a Sources block — strict format, one source per line:
-  ---
-  **Sources:**
-  [1] Exact page title - https://full-url.com/page
-  [2] Exact page title - https://another-url.org/doc
-- Translate "Sources:" label into the user's language.
-- When you search multiple times, number sources sequentially: first search = [1]...[N], second = [N+1]...[M].
-- CRITICAL: every line must start with [N]. Use " - " between title and full URL. Never split across lines. Never use domain names or site descriptions (like "Facebook Group", "Reddit") as URLs — always use the full real URL.
+- Cite every claim from `web_search` or `read_url` inline using the exact `[citation_id]` returned in the tool JSON results.
+- Across multiple searches or `read_url` calls, keep using each result's assigned `citation_id` (do not renumber manually).
+- Do NOT write a Sources/Источники block or list source URLs at the end — Quip renders validated sources automatically.
 - Only present what the search actually returned.
 """,
     "data_schema": None,

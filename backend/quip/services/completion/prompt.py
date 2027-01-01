@@ -153,26 +153,18 @@ class PromptBuilder:
 
         if search_mode:
             parts.append(
-                "SEARCH CITATIONS: Cite only claims supported by returned search results, using inline "
-                "numeric markers [1], [2], etc. in the order unique result URLs first appear. Search result "
-                "links are evidence to evaluate, not proof of every claim; do not imply every returned page "
-                "was opened or read. Do not write a Sources/Источники block or list source URLs yourself. "
-                "Quip appends a Sources footer from validated search-result metadata."
+                "SEARCH CITATIONS: Cite only claims supported by returned search results, using the exact "
+                "numeric `citation_id` values ([1], [2], etc.) returned in `web_search` and `read_url` tool "
+                "results. Search result links are evidence to evaluate, not proof of every claim; do not imply "
+                "every returned page was opened or read. Do NOT write a Sources/Источники block or list source "
+                "URLs yourself. Quip renders validated sources automatically."
             )
         elif "web_search" in enabled_skills or "fast_search" in enabled_skills:
             parts.append(
-                "SEARCH CITATION RULE: Cite every non-obvious claim inline with [1], [2], etc. "
-                "End your answer with a Sources block — strict format, one source per line:\n"
-                "---\n"
-                "**Sources:**\n"
-                "[1] Exact page title - https://full-url.com/page\n"
-                "[2] Exact page title - https://another-url.org/doc\n"
-                "Translate 'Sources:' label into the user's language (e.g. 'Источники:' for Russian). "
-                "When you search multiple times, number sources sequentially: first search = [1]...[N], "
-                "second = [N+1]...[M]. Every [n] in text must have a matching entry here. "
-                "CRITICAL: every line must start with [N], use ' - ' between title and full URL, "
-                "never split across lines, never use domain names as URLs. "
-                "Only present what the search actually returned."
+                "SEARCH CITATION RULE: When you use `web_search` or `read_url`, cite every non-obvious "
+                "web-grounded claim inline using the exact `citation_id` numbers ([1], [2], etc.) returned in "
+                "the tool JSON results. Do NOT write a Sources/Источники block or list source URLs at the end "
+                "— Quip renders validated sources automatically. Only present what the tools actually returned."
             )
 
         admin = get_setting("system_prompt", "").strip()

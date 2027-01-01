@@ -30,6 +30,7 @@ async def save_assistant_message(
     reasoning: str = "",
     tool_executions: list[dict] | None = None,
     search_images: list[dict] | None = None,
+    sources: list[dict] | None = None,
     subagent_generations: list[str] | None = None,
     session_factory=None,
     require_persisted: bool = False,
@@ -70,6 +71,8 @@ async def save_assistant_message(
                     msg.meta = {**(msg.meta or {}), "reasoning": reasoning}
                 if search_images:
                     msg.meta = {**(msg.meta or {}), "search_images": search_images}
+                if sources:
+                    msg.meta = {**(msg.meta or {}), "sources": sources}
                 if subagent_generations:
                     msg.meta = {**(msg.meta or {}), "subagent_generations": subagent_generations}
                 msg.model = model

@@ -59,6 +59,7 @@ class MessageResponse(BaseModel):
 
     attachments: list[dict] | None = None
     search_images: list[dict] | None = None
+    sources: list[dict] | None = None
 
     @model_validator(mode="after")
     def extract_meta_fields(self):
@@ -69,6 +70,8 @@ class MessageResponse(BaseModel):
                 self.attachments = self.meta["attachments"]
             if "search_images" in self.meta:
                 self.search_images = self.meta["search_images"]
+            if "sources" in self.meta:
+                self.sources = self.meta["sources"]
         self.meta = None
         return self
 

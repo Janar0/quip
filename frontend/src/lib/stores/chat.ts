@@ -1,5 +1,6 @@
 import { writable, get } from 'svelte/store';
 import type { ToolExecution } from '$lib/stores/sandbox';
+import type { SourceInfo } from '$lib/utils/markdown';
 
 export interface ChatInfo {
   id: string;
@@ -125,6 +126,7 @@ export interface MessageInfo {
   toolExecutions?: ToolExecution[];
   attachments?: AttachmentInfo[];
   searchImages?: SearchImageInfo[];
+  sources?: SourceInfo[];
   research?: ResearchRunInfo;
   contentBlocks?: ContentBlock[];
   created_at: string;

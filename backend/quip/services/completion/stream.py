@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 
 from quip.providers import ollama, openrouter
 from quip.services.completion.prompt import PromptBuilder
+from quip.services.completion.search_sources import SourceRegistry
 from quip.services.completion.tool_executor import ToolExecutor
 from quip.services.streaming import (
     TextCoalescer,
@@ -154,6 +155,7 @@ class StreamOrchestrator:
     ) -> AsyncGenerator[str, None]:
         """Main streaming loop. Yields SSE-formatted strings."""
         sandbox = None
+        source_registry = SourceRegistry()
         accumulated_images: dict[str, dict] = {}
         accumulated_sources: list[dict] = []
         emitted_image_count = 0
@@ -364,11 +366,23 @@ class StreamOrchestrator:
 
             # Emit tool_results and build tool messages
             pending_images: list[tuple[str, str]] = []
+            sources_changed = False
             for index, tc in enumerate(accumulated_tool_calls):
                 name, parsed, raw = results_by_index[index]
                 is_error = bool(parsed.get("error") or parsed.get("exit_code", 0) != 0)
                 status = "error" if is_error else "completed"
                 clean_raw = raw
+                if isinstance(parsed, dict) and not is_error:
+                    if name == "web_search" and parsed.get("status") in {"success", "partial"}:
+                        if source_registry.annotate_web_search(parsed):
+                            sources_changed = True
+                        if any(isinstance(row, dict) and "citation_id" in row for row in (parsed.get("results") or [])):
+                            clean_raw = json.dumps(parsed)
+                    elif name == "read_url":
+                        if source_registry.annotate_read_url(parsed):
+                            sources_changed = True
+                        if "citation_id" in parsed:
+                            clean_raw = json.dumps(parsed)
                 if isinstance(parsed, dict) and "_attach_image_data_url" in parsed:
                     parsed_copy = dict(parsed)
                     data_url = parsed_copy.pop("_attach_image_data_url")
@@ -407,6 +421,9 @@ class StreamOrchestrator:
                     for _, data_url in pending_images:
                         content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
                     self.messages.append({"role": "user", "content": content_parts})
+
+            if sources_changed:
+                yield sse_event("sources", {"sources": source_registry.to_list()})
 
             force_synthesis = self.search_mode and searches_used >= 5 and reads_used >= 2
 

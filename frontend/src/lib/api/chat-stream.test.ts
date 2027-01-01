@@ -119,3 +119,42 @@ it('records truncated tool calls and skipped siblings when tool_executing preced
     { type: 'tool', executionId: 'call-trunc-2' },
   ]);
 });
+
+it('populates message.sources on non-research messages from sources SSE events', async () => {
+  await processSSEStream(events([
+    ['chat', { chat_id: 'chat', message_id: 'search-msg' }],
+    ['sources', {
+      sources: [
+        { num: 1, title: 'Docs', url: 'https://docs.example.org/guide', domain: 'docs.example.org' },
+        { num: 2, title: 'Blog', url: 'https://blog.example.org/post', domain: 'blog.example.org' },
+      ],
+    }],
+    ['content', { text: 'Grounded answer [1][2].' }],
+  ]));
+
+  const msg = get(messages).find((m) => m.id === 'search-msg');
+  expect(msg?.sources).toEqual([
+    { num: 1, title: 'Docs', url: 'https://docs.example.org/guide', domain: 'docs.example.org' },
+    { num: 2, title: 'Blog', url: 'https://blog.example.org/post', domain: 'blog.example.org' },
+  ]);
+  expect(msg?.research).toBeUndefined();
+});
+
+it('replaces content and trailing text blocks on content_replace while preserving tool blocks', async () => {
+  await processSSEStream(events([
+    ['chat', { chat_id: 'chat', message_id: 'search-msg' }],
+    ['content', { text: 'Checking ' }],
+    ['tool_executing', { id: 'search-1', name: 'web_search', arguments: '{"query":"q"}' }],
+    ['tool_result', { id: 'search-1', name: 'web_search', result: '{"status":"success","results":[]}', status: 'completed' }],
+    ['content', { text: 'Answer [1].\n\n## Sources\n[1] Fake - https://evil.example' }],
+    ['content_replace', { text: 'Checking Answer [1].' }],
+  ]));
+
+  const msg = get(messages).find((m) => m.id === 'search-msg');
+  expect(msg?.content).toBe('Checking Answer [1].');
+  expect(msg?.contentBlocks).toEqual([
+    { type: 'text', content: 'Checking ' },
+    { type: 'tool', executionId: 'search-1' },
+    { type: 'text', content: 'Answer [1].' },
+  ]);
+});

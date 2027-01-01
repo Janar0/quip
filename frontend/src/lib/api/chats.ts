@@ -136,6 +136,11 @@ function mapServerMessages(
       mapped.searchImages = m.search_images;
       mapped.search_images = undefined;
     }
+    if (Array.isArray(m.sources)) {
+      mapped.sources = m.sources;
+    } else if ('sources' in mapped) {
+      delete mapped.sources;
+    }
     return mapped as unknown as MessageInfo;
   });
   for (const run of runs ?? []) {

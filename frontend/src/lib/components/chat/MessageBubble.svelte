@@ -136,10 +136,67 @@
   });
   let attachmentsList = $derived(message.attachments ?? []);
   let hasAttachments = $derived(attachmentsList.length > 0);
-  // Always strip artifact tags — even during streaming when hasArtifacts is still false
-  // (incomplete <artifact> tags contain raw HTML that would inject into the page via {@html})
+  const _FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
+  const _RAW_SOURCE_LINE_RE = /^(?:\[\d{1,3}\]\s+)?quip-source-v1:[A-Za-z0-9_-]+(?:\s+-\s+\S+)?\s*$/;
+
+  function stripSearchImageMarkers(text: string): string {
+    return text.replace(/!\[[^\]]*\]\(search-image:(?:all|\d+)\)\n?/g, '');
+  }
+
+  function stripRawSourceTokens(text: string): string {
+    if (!text.includes('quip-source-v1:')) return text;
+    const lines = text.split('\n');
+    const out: string[] = [];
+    let inFence: { char: string; len: number } | null = null;
+    for (const line of lines) {
+      const fence = _FENCE_OPEN_RE.exec(line);
+      if (inFence) {
+        out.push(line);
+        if (fence && fence[1][0] === inFence.char && fence[1].length >= inFence.len) inFence = null;
+        continue;
+      }
+      if (fence) {
+        inFence = { char: fence[1][0], len: fence[1].length };
+        out.push(line);
+        continue;
+      }
+      if (_RAW_SOURCE_LINE_RE.test(line.trim())) continue;
+      out.push(line);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function canonicalSourceUrl(rawUrl: string): string {
+    try {
+      const u = new URL(rawUrl.trim());
+      u.hash = '';
+      if (!u.pathname) u.pathname = '/';
+      return u.href;
+    } catch {
+      return rawUrl.trim();
+    }
+  }
+
+  function normalizeSource(source: Partial<SourceInfo> & { url: string }, fallbackNum: number): SourceInfo {
+    let domain = source.domain ?? '';
+    if (!domain) {
+      try { domain = new URL(source.url).hostname.replace(/^www\./, ''); } catch { domain = source.url; }
+    }
+    const num = typeof source.num === 'number' && Number.isInteger(source.num) && source.num > 0
+      ? source.num
+      : fallbackNum;
+    return {
+      num,
+      title: source.title || domain,
+      url: source.url,
+      domain,
+    };
+  }
+
+  // Always strip artifact tags and music widget placeholders — even during streaming
+  // (incomplete <artifact> tags contain raw HTML that would inject into the page via {@html}).
   let stripped = $derived(
-    isUser ? message.content : stripArtifactTags(message.content).trim()
+    isUser ? message.content : stripMusicWidgetRefs(stripArtifactTags(message.content)).trim()
   );
   let primarySourceResult = $derived(
     isUser ? { primarySource: null, stripped } : extractPrimarySource(stripped),
@@ -154,9 +211,65 @@
       ? { cleanContent: imageResolved.text, sources: [] as SourceInfo[] }
       : extractSources(imageResolved.text),
   );
+  let primarySource = $derived(primarySourceResult.primarySource);
+  let imageMode = $derived(imageResolved.imageMode);
+  let sources = $derived(extracted.sources);
+  let structuredSources = $derived.by(() => {
+    const seen = new Set<string>();
+    const out: SourceInfo[] = [];
+    for (const s of message.sources ?? []) {
+      if (!s?.url) continue;
+      const key = canonicalSourceUrl(s.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(normalizeSource(s, out.length + 1));
+    }
+    return out;
+  });
+  let researchSources = $derived.by(() =>
+    (message.research?.snapshot.sources ?? []).map((source, index) => normalizeSource(source, index + 1)),
+  );
+  let visibleSources = $derived.by(() => {
+    const seen = new Set<string>();
+    const usedNums = new Set<number>();
+    const merged: SourceInfo[] = [];
+
+    // Structured message.sources come first, preserving backend-assigned num.
+    for (const source of structuredSources) {
+      const key = canonicalSourceUrl(source.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      usedNums.add(source.num);
+      merged.push(source);
+    }
+
+    let nextNum = 1;
+    const takeNextNum = (): number => {
+      while (usedNums.has(nextNum)) nextNum += 1;
+      usedNums.add(nextNum);
+      return nextNum;
+    };
+    for (const source of [...researchSources, ...sources]) {
+      const key = canonicalSourceUrl(source.url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const num = source.num && !usedNums.has(source.num) ? source.num : takeNextNum();
+      usedNums.add(num);
+      merged.push({ ...source, num });
+    }
+    return merged;
+  });
+  let copyText = $derived.by(() => {
+    if (isUser) return message.content;
+    const withoutImages = stripSearchImageMarkers(primarySourceResult.stripped);
+    const withoutSources = extractSources(withoutImages).cleanContent;
+    return stripRawSourceTokens(withoutSources).trim();
+  });
   let rendered = $derived.by(() => {
     $hljsLoaded; $katexLoaded; // re-run when lazy libs load
-    return isUser ? '' : renderMarkdown(extracted.cleanContent, extracted.sources, message.chat_id);
+    if (isUser) return '';
+    const clean = stripRawSourceTokens(extracted.cleanContent);
+    return clean ? renderMarkdown(clean, visibleSources, message.chat_id) : '';
   });
   // Cache rendered reasoning HTML — re-runs only when reasoning text changes,
   // not on every parent re-render during streaming.
@@ -164,32 +277,19 @@
     $hljsLoaded; $katexLoaded;
     return message.reasoning ? renderMarkdown(message.reasoning) : '';
   });
-  // Pre-render text blocks once per content/sources change. Avoids re-parsing
-  // markdown for every block on every SSE chunk.
+  // Pre-render text blocks through the same strip/extract pipeline as `rendered`.
   let renderedTextBlocks = $derived.by(() => {
     $hljsLoaded; $katexLoaded;
     if (!message.contentBlocks) return [] as string[];
-    return message.contentBlocks.map((b) => {
+    const firstTextIndex = message.contentBlocks.findIndex((block) => block.type === 'text');
+    return message.contentBlocks.map((b, index) => {
       if (b.type !== 'text') return '';
-      const text = stripMusicWidgetRefs(stripArtifactTags(b.content)).trim();
-      return text.trim() ? renderMarkdown(text, sources, message.chat_id) : '';
+      const base = stripMusicWidgetRefs(stripArtifactTags(b.content)).trim();
+      const primary = index === firstTextIndex ? extractPrimarySource(base).stripped : base;
+      const resolved = resolveSearchImagePlaceholders(primary, message.searchImages).text;
+      const clean = stripRawSourceTokens(extractSources(resolved).cleanContent).trim();
+      return clean ? renderMarkdown(clean, visibleSources, message.chat_id) : '';
     });
-  });
-  let primarySource = $derived(primarySourceResult.primarySource);
-  let imageMode = $derived(imageResolved.imageMode);
-  let sources = $derived(extracted.sources);
-  let researchSources = $derived.by(() => (message.research?.snapshot.sources ?? []).map((source, index) => {
-    let domain = source.url;
-    try { domain = new URL(source.url).hostname.replace(/^www\./, ''); } catch { /* keep URL for display */ }
-    return { num: index + 1, url: source.url, title: source.title || domain, domain };
-  }));
-  let visibleSources = $derived.by(() => {
-    const seen = new Set<string>();
-    return [...sources, ...researchSources].filter((source) => {
-      if (seen.has(source.url)) return false;
-      seen.add(source.url);
-      return true;
-    }).map((source, index) => ({ ...source, num: index + 1 }));
   });
   let hasTopGrid = $derived(
     imageMode === 'top' && !!(message.searchImages && message.searchImages.length >= 2),
@@ -207,7 +307,7 @@
   let fullDate = $derived(message.created_at ? parseServerDate(message.created_at).toLocaleString() : '');
 
   function copyContent() {
-    navigator.clipboard.writeText(message.content);
+    navigator.clipboard.writeText(copyText);
     toast.success($t('toast.copied'));
   }
 
@@ -335,7 +435,7 @@
       {/if}
 
       {#if hasSearchExecs}
-        <SearchProgress executions={searchExecs} showSourceLinks={sources.length === 0} />
+        <SearchProgress executions={searchExecs} showSourceLinks={visibleSources.length === 0} />
       {/if}
 
       {#if primarySource}

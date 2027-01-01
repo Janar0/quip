@@ -99,6 +99,36 @@ export async function processSSEStream(
             msgs.map((m) => (m.id === targetId ? { ...m, artifacts } : m)),
           );
         }
+      } else if (currentEvent === 'content_replace') {
+        fullContent = typeof data.text === 'string' ? data.text : '';
+        let lastToolIdx = -1;
+        for (let i = contentBlocks.length - 1; i >= 0; i--) {
+          if (contentBlocks[i].type === 'tool') {
+            lastToolIdx = i;
+            break;
+          }
+        }
+        if (lastToolIdx === -1) {
+          contentBlocks = fullContent ? [{ type: 'text', content: fullContent }] : [];
+        } else {
+          const prefixBlocks = contentBlocks.slice(0, lastToolIdx + 1);
+          const prefixText = prefixBlocks
+            .filter((b): b is { type: 'text'; content: string } => b.type === 'text')
+            .map((b) => b.content)
+            .join('');
+          if (fullContent.startsWith(prefixText)) {
+            const remainder = fullContent.slice(prefixText.length);
+            contentBlocks = remainder
+              ? [...prefixBlocks, { type: 'text', content: remainder }]
+              : [...prefixBlocks];
+          } else {
+            const toolBlocks = contentBlocks.filter((b) => b.type === 'tool');
+            contentBlocks = fullContent
+              ? [...toolBlocks, { type: 'text', content: fullContent }]
+              : toolBlocks;
+          }
+        }
+        updateStreamingContent(messageId, fullContent, fullReasoning, contentBlocks, streamMessages);
       } else if (currentEvent === 'tool_executing') {
         // Add tool block to content blocks (before any subsequent text)
         contentBlocks = [...contentBlocks, { type: 'tool', executionId: data.id }];
@@ -187,7 +217,11 @@ export async function processSSEStream(
         }));
       } else if (currentEvent === 'sources') {
         const targetId = messageId || 'streaming';
-        updateResearchSnapshot(targetId, { sources: data.sources ?? [] }, streamMessages);
+        const incoming = Array.isArray(data.sources) ? data.sources : [];
+        streamMessages.update((msgs) =>
+          msgs.map((m) => (m.id === targetId ? { ...m, sources: incoming } : m)),
+        );
+        updateResearchSnapshot(targetId, { sources: incoming }, streamMessages);
       } else if (currentEvent === 'research_snapshot') {
         const targetId = messageId || 'streaming';
         streamMessages.update((msgs) => msgs.map((m) => m.id === targetId && m.research

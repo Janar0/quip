@@ -27,14 +27,13 @@ RETRIEVAL OUTCOMES:
 - Only cite URLs and claims supported by actual returned sources. A failed or empty search is not a source.
 
 ANSWER STRUCTURE:
-- Write the prose answer with inline citations [1], [2], etc.
-- Number unique result URLs in first-seen order. Cite only claims supported by returned results.
+- Write the prose answer with inline citations [1], [2], etc. using the exact `citation_id` returned in `web_search` and `read_url` JSON results.
+- Cite only claims supported by returned results.
 - Search result links are evidence to evaluate, not proof of every claim; do not imply every returned page was opened or read.
-- Do NOT write a Sources/Источники block or list source URLs. Quip appends a Sources footer from validated search-result metadata.
+- Do NOT write a Sources/Источники block or list source URLs. Quip renders validated sources automatically.
 
 CITATION RULES:
-- Cite EVERY non-obvious claim inline with [1], [2], etc.
-- When you search multiple times, number sources sequentially: first search = [1]...[N], second = [N+1]...[M].
+- Cite EVERY non-obvious claim inline with the exact `[citation_id]` from the corresponding `web_search` or `read_url` result (across multiple tool calls, keep using each result's assigned `citation_id`).
 - Every [n] must refer to a relevant returned result.
 
 ANSWER FORMAT:

@@ -4,7 +4,7 @@ import asyncio
 import json
 from dataclasses import dataclass, field
 
-from quip.services.completion.search_sources import append_retrieved_sources
+from quip.services.completion.search_sources import _strip_model_sources_block
 from quip.services.completion.stream import fetch_generation_cost
 from quip.services.streaming import sse_event
 
@@ -55,6 +55,7 @@ class StreamResult:
     usage: dict | None = None
     tool_executions: list[dict] = field(default_factory=list)
     search_images: list[dict] = field(default_factory=list)
+    sources: list[dict] = field(default_factory=list)
     failed: bool = False
 
     def accumulate(self, event_type, data):
@@ -91,6 +92,10 @@ class StreamResult:
                 known = {item.get("img_src") for item in self.search_images}
                 self.search_images.extend(item for item in incoming if item.get("img_src") not in known)
             self.search_images = self.search_images[:10]
+        elif event_type == "sources":
+            incoming = data.get("sources")
+            if isinstance(incoming, list):
+                self.sources = [dict(item) for item in incoming if isinstance(item, dict)]
 
     async def persist(self, save, *, message_id, chat_id, user_id, model):
         if self.content or self.reasoning or self.tool_executions:
@@ -104,6 +109,7 @@ class StreamResult:
                 reasoning=self.reasoning,
                 tool_executions=self.tool_executions,
                 search_images=self.search_images,
+                sources=self.sources,
             )
 
     async def stream(self, frames, *, prompt, save, message_id, chat_id, user_id):
@@ -115,17 +121,18 @@ class StreamResult:
                 self.accumulate(event_type, data)
                 if event_type == "error":
                     self.failed = True
-                    if prompt.search_mode and self.content:
-                        self.content = append_retrieved_sources(self.content, self.tool_executions, prompt.locale)
-                        yield sse_event("content", {"text": self.content})
+                    if (self.sources or prompt.search_mode) and self.content:
+                        cleaned = _strip_model_sources_block(self.content)
+                        if cleaned != self.content:
+                            self.content = cleaned
+                            yield sse_event("content_replace", {"text": self.content})
                     yield frame
                     await self.persist(
                         save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model
                     )
                     persisted = True
                     return
-                if not (prompt.search_mode and event_type == "content"):
-                    yield frame
+                yield frame
         except (asyncio.CancelledError, GeneratorExit):
             if not persisted and (self.content or self.reasoning or self.tool_executions):
                 await asyncio.shield(
@@ -135,12 +142,12 @@ class StreamResult:
         if not self.content and self.reasoning:
             self.content = self.reasoning
             self.reasoning = ""
-            if not prompt.search_mode:
-                yield sse_event("content", {"text": self.content})
-        if prompt.search_mode:
-            self.content = append_retrieved_sources(self.content, self.tool_executions, prompt.locale)
-            if self.content:
-                yield sse_event("content", {"text": self.content})
+            yield sse_event("content", {"text": self.content})
+        if (self.sources or prompt.search_mode) and self.content:
+            cleaned = _strip_model_sources_block(self.content)
+            if cleaned != self.content:
+                self.content = cleaned
+                yield sse_event("content_replace", {"text": self.content})
         if self.usage:
             await fetch_generation_cost(prompt.api_key, self.usage)
         await self.persist(save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model)
