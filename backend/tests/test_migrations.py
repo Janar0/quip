@@ -55,7 +55,7 @@ def test_fresh_database_migrates_to_workspace_head(tmp_path):
     assert "workspace_id" in file_columns
     assert {"user_id", "telegram_user_id"}.issubset(token_columns)
     assert "execution_started" in tool_columns
-    assert revision == SCHEMA_REVISION == "0012"
+    assert revision == SCHEMA_REVISION == "0013"
 
 
 def test_voice_migration_can_downgrade_and_upgrade(tmp_path):
@@ -72,7 +72,7 @@ def test_voice_migration_can_downgrade_and_upgrade(tmp_path):
     command.upgrade(config, "head")
     tables, *_rest, revision = asyncio.run(_schema_snapshot(database_url))
     assert {"voice_calls", "voice_tool_calls"}.issubset(tables)
-    assert revision == SCHEMA_REVISION == "0012"
+    assert revision == SCHEMA_REVISION == "0013"
     tool_columns = _rest[-1]
     assert "execution_started" in tool_columns
 
@@ -141,7 +141,7 @@ def test_unversioned_database_is_stamped_and_backfilled(tmp_path, monkeypatch):
     assert workspace_count == 1
     assert chat_workspace
     assert file_workspace == chat_workspace
-    assert revision == "0012"
+    assert revision == "0013"
 
 
 def _fk_ondelete_map(sync_conn, table_name: str) -> dict[tuple[str, str], list[str | None]]:
@@ -264,7 +264,7 @@ def test_migration_0012_cascades_and_legacy_defaults(tmp_path, monkeypatch):
         try:
             async with engine.begin() as conn:
                 revision = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-                assert revision == SCHEMA_REVISION == "0012"
+                assert revision == SCHEMA_REVISION == "0013"
 
                 img_settings = json.loads(
                     (await conn.execute(text("SELECT settings FROM skill WHERE id = 'image_generation'"))).scalar_one()
