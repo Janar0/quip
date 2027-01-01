@@ -1,131 +1,187 @@
-/* ── Liquid Glass v5 utilities ─────────────────────────────────────── */
+/* ── Variant C Tonal Monochrome Components & Skeleton Repairs ──────── */
 
-/* Aurora wash — indigo + fuchsia + sky radial gradients behind hero.
-   Slowly drifts to create a living liquid-glass depth effect. */
-@keyframes quip-aurora-drift {
-  0%, 100% { transform: translate(-50%, -50%) rotate(0deg) scale(1.00); }
-  25%  { transform: translate(-46%, -54%) rotate(8deg) scale(1.08); }
-  50%  { transform: translate(-54%, -46%) rotate(-6deg) scale(1.04); }
-  75%  { transform: translate(-48%, -52%) rotate(10deg) scale(1.06); }
-}
-
-.quip-aurora {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.quip-aurora::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 160%;
-  height: 160%;
-  transform: translate(-50%, -50%);
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 40% 35% at 50% 45%, var(--quip-aurora-1) 0%, transparent 70%),
-    radial-gradient(ellipse 35% 30% at 40% 55%, var(--quip-aurora-2) 0%, transparent 70%),
-    radial-gradient(ellipse 35% 30% at 60% 55%, var(--quip-aurora-3) 0%, transparent 70%);
-  filter: blur(28px) saturate(1.3);
-  opacity: calc(var(--quip-aurora-opacity, 0.95) * 0.62);
-  animation: quip-aurora-drift 60s ease-in-out infinite;
-}
-.quip-aurora::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 180%;
-  height: 180%;
-  transform: translate(-50%, -50%);
-  z-index: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(ellipse 45% 38% at 55% 48%, var(--quip-aurora-2) 0%, transparent 65%),
-    radial-gradient(ellipse 38% 32% at 42% 58%, var(--quip-aurora-3) 0%, transparent 68%),
-    radial-gradient(ellipse 42% 28% at 48% 42%, var(--quip-aurora-1) 0%, transparent 72%);
-  filter: blur(44px) saturate(1.1);
-  opacity: 0.28;
-  animation: quip-aurora-drift 80s ease-in-out infinite reverse;
+/* Skeleton v4 primitive overrides (opaque Variant C across Dark & Light) */
+.card {
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border);
+  border-radius: 1rem;
+  color: var(--quip-text);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-elevated);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .quip-aurora::before,
-  .quip-aurora::after {
-    animation: none;
-  }
+.preset-filled-primary-500,
+.btn.preset-filled-primary-500 {
+  background: var(--quip-btn-primary-bg);
+  color: var(--quip-btn-primary-text);
+  border: 1px solid transparent;
+}
+.btn.preset-filled-primary-500:hover:not(:disabled),
+a.preset-filled-primary-500:hover {
+  opacity: 0.9;
 }
 
-/* Grain noise overlay */
-.quip-grain {
-  position: relative;
+.preset-filled,
+.btn.preset-filled {
+  background: var(--quip-bg-elevated);
+  color: var(--quip-text);
+  border: 1px solid var(--quip-border-strong);
 }
-.quip-grain::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
-  mix-blend-mode: var(--quip-noise-blend, overlay);
-  opacity: var(--quip-noise-opacity, 0.9);
+.btn.preset-filled:hover:not(:disabled),
+a.preset-filled:hover {
+  background: var(--quip-hover-strong);
 }
 
-/* Glass surface (bubble, composer, card) */
-.quip-glass {
-  background: linear-gradient(180deg, var(--quip-glass-highlight), rgba(0, 0, 0, 0));
-  background-color: var(--quip-glass-bg);
-  border: 1px solid var(--quip-glass-border);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
-  backdrop-filter: blur(18px) saturate(1.4);
-  box-shadow:
-    inset 0 1px 0 var(--quip-glass-highlight),
-    0 10px 30px -10px rgba(0, 0, 0, 0.4);
+.preset-outlined,
+.btn.preset-outlined {
+  background: transparent;
+  color: var(--quip-text);
+  border: 1px solid var(--quip-border-strong);
 }
-.quip-glass-strong {
-  background: rgba(22, 22, 26, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  -webkit-backdrop-filter: blur(28px) saturate(1.7);
-  backdrop-filter: blur(28px) saturate(1.7);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-[data-theme='quip-light'] .quip-glass-strong {
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid rgba(10, 10, 14, 0.10);
-  -webkit-backdrop-filter: blur(28px) saturate(1.7);
-  backdrop-filter: blur(28px) saturate(1.7);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+.btn.preset-outlined:hover:not(:disabled),
+a.preset-outlined:hover {
+  background: var(--quip-hover);
 }
 
-/* Floating composer scrim — full-width frosted band behind the pill with
-   soft mask-fade at the top so the transition from unblurred scroll content
-   to the blurred band feels seamless (Telegram / iOS liquid-glass style). */
-.quip-composer-scrim {
-  position: absolute;
-  inset: -64px 0 0 0;
-  -webkit-backdrop-filter: blur(32px) saturate(1.6);
-  backdrop-filter: blur(32px) saturate(1.6);
-  -webkit-mask-image: linear-gradient(to top, black 45%, transparent 100%);
-  mask-image: linear-gradient(to top, black 45%, transparent 100%);
-  pointer-events: none;
+.preset-filled-secondary-500,
+.preset-filled-slate-600 {
+  background: var(--quip-bg-elevated);
+  color: var(--quip-text);
+  border: 1px solid var(--quip-border-strong);
+}
+.btn.preset-filled-secondary-500:hover:not(:disabled),
+.btn.preset-filled-slate-600:hover:not(:disabled) {
+  background: var(--quip-hover-strong);
 }
 
-.quip-home-composer .quip-glass-strong {
-  background-color: var(--quip-input-bg);
-  border-color: var(--quip-border-strong);
-  box-shadow: inset 0 1px 0 var(--quip-glass-highlight), 0 14px 36px -20px rgba(0, 0, 0, 0.52);
+.preset-filled-warning-500 {
+  background: var(--color-warning-500);
+  color: var(--color-warning-contrast-500);
+  border: 1px solid transparent;
 }
-.quip-home-composer:focus-within .quip-glass-strong,
+
+.preset-filled-error-500 {
+  background: var(--color-error-500);
+  color: var(--color-error-contrast-500);
+  border: 1px solid transparent;
+}
+.btn.preset-filled-error-500:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.input,
+.select,
+.textarea {
+  background: var(--quip-input-bg);
+  color: var(--quip-text);
+  border: 1px solid var(--quip-border-strong);
+  border-radius: var(--radius-base);
+  box-shadow: none;
+  transition: border-color var(--quip-d-1) ease, box-shadow var(--quip-d-1) ease;
+}
+.input:focus,
+.input:focus-visible,
+.select:focus,
+.select:focus-visible,
+.textarea:focus,
+.textarea:focus-visible {
+  border-color: var(--quip-link);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--quip-link);
+}
+.select option {
+  background: var(--quip-bg-raised);
+  color: var(--quip-text);
+}
+
+.badge {
+  border-radius: 9999px;
+  font-weight: 500;
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  border: 1px solid var(--quip-border);
+  background: var(--quip-bg-raised);
+  color: var(--quip-text);
+}
+.alert.preset-filled-error-500 {
+  background: var(--quip-error-bg);
+  color: var(--quip-error);
+  border-color: color-mix(in srgb, var(--quip-error) 35%, transparent);
+}
+
+/* ── Semantic theme helper utilities (folded from theme-polish) ────── */
+.quip-theme-hover:hover {
+  background-color: var(--quip-hover);
+}
+.quip-theme-selected {
+  background-color: var(--quip-hover-strong);
+}
+.quip-theme-scrim {
+  background: var(--quip-modal-scrim);
+}
+.quip-model-search:focus-within {
+  outline: 2px solid var(--quip-link);
+  outline-offset: 2px;
+}
+.quip-artifact-panel [class~='opacity-40'],
+.quip-artifact-panel [class~='opacity-50'],
+.quip-artifact-panel [class~='opacity-70'] {
+  opacity: 1;
+  color: var(--quip-text-muted);
+}
+
+/* ── Brand mark chip (the "Q" square) ──────────────────────────────── */
+.quip-brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--quip-btn-primary-bg);
+  color: var(--quip-btn-primary-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Manrope', sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: -0.05em;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* Mono labels (meta, provider:name) */
+.quip-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* ── Unified Composer ──────────────────────────────────────────────── */
+.quip-composer-shell {
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-elevated);
+  transition: border-color var(--quip-d-1) ease, box-shadow var(--quip-d-1) ease;
+}
 .quip-composer-shell:focus-within {
-  border-color: var(--quip-border-strong);
-  box-shadow: inset 0 1px 0 var(--quip-glass-highlight), 0 0 0 1px var(--quip-glass-border-strong), 0 16px 40px -20px rgba(0, 0, 0, 0.55);
+  border-color: color-mix(in srgb, var(--quip-text) 28%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--quip-surface-highlight),
+    0 0 0 1px color-mix(in srgb, var(--quip-text) 12%, transparent),
+    var(--quip-shadow-elevated);
 }
 .quip-composer-textarea {
   field-sizing: content;
   height: auto;
-  min-block-size: 44px;
+  min-block-size: 40px;
   max-block-size: 200px;
 }
 .quip-composer-textarea:focus,
@@ -136,167 +192,112 @@
   box-shadow: none;
 }
 
-/* Top header scrim — mirror of composer scrim with the fade flipped downward. */
-.quip-header-scrim {
-  position: absolute;
-  inset: 0 0 -56px 0;
-  -webkit-backdrop-filter: blur(32px) saturate(1.6);
-  backdrop-filter: blur(32px) saturate(1.6);
-  -webkit-mask-image: linear-gradient(to bottom, black 45%, transparent 100%);
-  mask-image: linear-gradient(to bottom, black 45%, transparent 100%);
-  pointer-events: none;
-}
-
-/* Hero wordmark — gradient text per theme.
-   NOTE: drop-shadow(...) on background-clip:text hides the text in
-   Chrome/Blink because the compositor rasterises an empty glyph mask.
-   Use text-shadow instead — cheaper and actually visible. */
-.quip-hero-word {
-  font-family: 'Manrope', system-ui, sans-serif;
-  font-weight: 900;
-  letter-spacing: -0.065em;
-  line-height: 0.92;
-  background-image: var(--quip-hero-gradient);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  text-shadow: 0 0 28px rgba(255, 255, 255, 0.025);
-}
-[data-theme='quip-dark'] .quip-hero-word::after,
-[data-theme='quip-light'] .quip-hero-word::after { display: none; }
-
-/* Brand mark chip (the "Q" square) */
-.quip-brand-mark {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #fafafa, #d4d4d8);
-  color: #0a0a0a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Manrope', sans-serif;
-  font-weight: 900;
-  font-size: 13px;
-  letter-spacing: -0.05em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 10px rgba(0, 0, 0, 0.3);
-}
-
-/* Mono labels (meta, provider:name) */
-.quip-mono {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-}
-
-/* Segmented control (Chat/Search) */
-.quip-seg {
+.quip-composer-plus-btn {
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  border-radius: 9999px;
   display: inline-flex;
   align-items: center;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--quip-hover);
-  border: 1px solid var(--quip-border);
-  backdrop-filter: blur(8px);
-}
-.quip-seg button {
+  justify-content: center;
+  color: var(--quip-text-dim);
   background: transparent;
   border: 0;
-  color: var(--quip-text-muted);
-  padding: 5px 12px;
   cursor: pointer;
-  font: inherit;
-  border-radius: 999px;
-  font-size: 12px;
-  transition: color var(--quip-d-1), background var(--quip-d-1);
+  flex-shrink: 0;
+  transition: color var(--quip-d-1) ease, background-color var(--quip-d-1) ease;
 }
-.quip-seg button.on {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.08));
+.quip-composer-plus-btn:hover:not(:disabled) {
   color: var(--quip-text);
-  font-weight: 500;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15), 0 2px 8px rgba(0, 0, 0, 0.25);
+  background: var(--quip-hover);
 }
-[data-theme='quip-light'] .quip-seg button.on {
-  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.75));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(10, 10, 14, 0.10);
-}
-.quip-seg button:hover:not(.on) {
-  color: var(--quip-text);
+.quip-composer-plus-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
-/* Send button — gradient-white pill */
+.quip-composer-popover {
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
+  border-radius: 14px;
+  padding: 5px;
+  color: var(--quip-text);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-popover);
+  z-index: 60;
+}
+
+/* Send / Stop button — circular monochrome primary pill */
 .quip-send-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #ffffff 0%, #d4d4d8 100%);
-  color: #0a0a0a;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--quip-btn-primary-bg);
+  color: var(--quip-btn-primary-text);
   border: 0;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 4px 12px rgba(0, 0, 0, 0.3);
-  transition: transform var(--quip-d-1), opacity var(--quip-d-1);
+  transition: transform var(--quip-d-1) ease, opacity var(--quip-d-1) ease;
 }
-[data-theme='quip-light'] .quip-send-btn {
-  background: linear-gradient(180deg, #0f0f12 0%, #2a2a30 100%);
-  color: #f5f5f5;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px rgba(10, 10, 14, 0.15);
-}
-.quip-send-btn:active { transform: scale(0.92); }
-.quip-send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.quip-send-btn:hover:not(:disabled) { opacity: 0.9; }
+.quip-send-btn:active:not(:disabled) { transform: scale(0.92); }
+.quip-send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
-/* Tool chip (pill-shaped, dot + mono label + meta) */
-.quip-tool {
+/* ── Model Selector trigger & opaque menus ─────────────────────────── */
+.quip-model-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--quip-glass-border);
-  background: var(--quip-glass-bg);
-  backdrop-filter: blur(8px);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11.5px;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
   color: var(--quip-text-dim);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--quip-d-1) ease, background-color var(--quip-d-1) ease;
 }
-.quip-tool-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--quip-success);
-  box-shadow: 0 0 8px var(--quip-success);
+.quip-model-trigger:hover {
+  color: var(--quip-text);
+  background: var(--quip-hover);
 }
-.quip-tool-meta { color: var(--quip-text-muted); font-size: 11px; }
 
-/* Model pill (chat header + start picker) */
-.quip-model-pill {
+/* Legacy pill / picker wrappers kept opaque until Task 3 migrates ModelSelector */
+.quip-model-pill,
+.quip-model-picker {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 10px 7px 12px;
+  padding: 6px 10px 6px 12px;
   border-radius: 10px;
   white-space: nowrap;
-  background: linear-gradient(180deg, var(--quip-glass-highlight), rgba(0, 0, 0, 0));
-  background-color: var(--quip-glass-bg);
-  border: 1px solid var(--quip-glass-border-strong);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
   color: var(--quip-text);
   font-size: 12.5px;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 4px 12px -4px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(12px);
+  transition: background-color var(--quip-d-1) ease, border-color var(--quip-d-1) ease;
 }
-.quip-model-pill:hover { border-color: var(--quip-border-strong); }
+.quip-model-pill:hover,
+.quip-model-picker:hover {
+  background: var(--quip-bg-elevated);
+}
 .quip-model-pill .provider,
-.quip-model-pill .sub {
+.quip-model-pill .sub,
+.quip-model-picker .provider,
+.quip-model-picker .sub {
   color: var(--quip-text-muted);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11px;
 }
-.quip-model-pill .sep { color: var(--quip-border-strong); }
+.quip-model-pill .sep,
+.quip-model-picker .sep { color: var(--quip-border-strong); }
 
-/* Provider brand logo inside model pill / picker.
+/* Provider brand logo inside model trigger / menu.
    SVG is monochrome black from lobe-icons static assets. Invert in dark theme
    so it reads as light on dark; leave as-is on light theme. */
 .quip-provider-icon {
@@ -311,68 +312,25 @@
   filter: none;
 }
 
-/* Big model picker (start screen pill with chevron) */
-.quip-model-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 11px 8px 14px;
-  border-radius: 999px;
-  white-space: nowrap;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--quip-glass-border-strong);
-  color: var(--quip-text);
-  font-size: 13px;
-  cursor: pointer;
-  backdrop-filter: blur(14px) saturate(1.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 24px -8px rgba(0, 0, 0, 0.5);
-  transition: background var(--quip-d-1), border-color var(--quip-d-1);
-}
-[data-theme='quip-light'] .quip-model-picker {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.55));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 20px -8px rgba(10, 10, 14, 0.15);
-}
-.quip-model-picker:hover { border-color: var(--quip-border-strong); }
-.quip-model-picker .provider,
-.quip-model-picker .sub {
-  color: var(--quip-text-muted);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11.5px;
-}
-.quip-model-picker .sep { color: var(--quip-border-strong); }
-
-/* Model dropdown menu — glass panel, grouped options.
-   Uses position:fixed + JS-computed coords so stacking contexts created
-   by backdrop-filter parents (chat header, composer) can't occlude it. */
 .quip-export-menu {
-  background: rgba(22, 22, 26, 0.55);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8);
-  backdrop-filter: blur(40px) saturate(1.8);
-  border: 1px solid var(--quip-glass-border-strong);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 20px 40px -10px rgba(0, 0, 0, 0.5);
-}
-[data-theme='quip-light'] .quip-export-menu {
-  background: rgba(255, 255, 255, 0.65);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
+  color: var(--quip-text);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-popover);
 }
 
 .quip-model-menu {
   position: fixed;
-  background: rgba(22, 22, 26, 0.55);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8);
-  backdrop-filter: blur(40px) saturate(1.8);
-  border: 1px solid var(--quip-glass-border-strong);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
   border-radius: 16px;
   flex-direction: column;
   padding: 7px;
-  width: 320px;
+  width: min(320px, calc(100vw - 16px));
   max-height: 420px;
   overflow: hidden;
   overscroll-behavior: contain;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 30px 60px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-popover);
   z-index: 1000;
 }
 .quip-model-menu:not([popover]),
@@ -394,7 +352,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .quip-model-menu[popover] {
-    transform: translateY(-6px) scale(0.98);
+    transform: translateY(6px) scale(0.98);
   }
 }
 .quip-model-menu[popover]:popover-open {
@@ -405,7 +363,7 @@
   @media (prefers-reduced-motion: no-preference) {
     transform: translateY(0) scale(1);
     @starting-style {
-      transform: translateY(-6px) scale(0.98);
+      transform: translateY(6px) scale(0.98);
     }
   }
 }
@@ -414,29 +372,23 @@
     transition-duration: 0.1s;
   }
 }
-@supports (position-area: block-end) and (anchor-name: --a) {
+@supports (position-area: block-start) and (anchor-name: --a) {
   .quip-model-menu[popover] {
     inset: auto;
     margin: 0;
     margin-block: 8px;
-    position-area: block-end center;
+    position-area: block-start span-inline-start;
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     width: min(320px, calc(100vw - 16px));
     max-height: min(420px, calc(100dvh - 24px));
   }
-}
-[data-theme='quip-light'] .quip-model-menu {
-  background: rgba(255, 255, 255, 0.65);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 20px 50px rgba(10, 10, 14, 0.18);
 }
 .quip-model-menu .group-lbl {
   padding: 10px 10px 4px;
   font-size: 10px;
   color: var(--quip-text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.14em;
   font-weight: 600;
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
@@ -448,8 +400,8 @@
   padding: 8px 10px;
   border-radius: 10px;
   color: var(--quip-text-muted);
-  background: var(--quip-hover);
-  border: 1px solid var(--quip-border);
+  background: var(--quip-input-bg);
+  border: 1px solid var(--quip-border-strong);
 }
 .quip-model-search-input {
   min-width: 0;
@@ -461,7 +413,7 @@
   font: inherit;
   font-size: 12px;
 }
-.quip-model-search-input::placeholder { color: var(--quip-text-muted); opacity: 0.85; }
+.quip-model-search-input::placeholder { color: var(--quip-text-muted); opacity: 1; }
 .quip-model-next-response {
   flex: 0 0 auto;
   margin: 7px 3px 2px;
@@ -501,8 +453,7 @@
   transition: background var(--quip-d-1);
 }
 .quip-model-menu .opt:hover { background: var(--quip-hover); }
-.quip-model-menu .opt.sel { background: rgba(255, 255, 255, 0.06); }
-[data-theme='quip-light'] .quip-model-menu .opt.sel { background: rgba(10, 10, 14, 0.05); }
+.quip-model-menu .opt.sel { background: var(--quip-hover-strong); }
 .quip-model-menu .opt .l {
   display: flex;
   align-items: center;
@@ -528,7 +479,7 @@
   stroke-linejoin: round;
   flex-shrink: 0;
 }
-.quip-model-menu .opt.sel .check { color: var(--quip-success); }
+.quip-model-menu .opt.sel .check { color: var(--quip-text); }
 
 .quip-workspace-menu {
   position: fixed;
@@ -538,56 +489,72 @@
   padding: 6px;
   border-radius: 14px;
   color: var(--quip-text);
-  background: var(--quip-bg);
+  background: var(--quip-bg-raised);
   border: 1px solid var(--quip-border-strong);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-popover);
+}
+
+/* ── Container-query split-pane chat drawers ───────────────────────── */
+.quip-chat-pane {
+  container-type: inline-size;
+  container-name: chat-pane;
 }
 
 .quip-chat-drawer {
-  background: var(--quip-bg);
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 30;
+  width: 100%;
+  max-width: 100%;
+  background: var(--quip-bg-raised);
   border-left: 1px solid var(--quip-border);
-  box-shadow: -20px 0 52px rgba(0, 0, 0, 0.28);
+  box-shadow: -20px 0 48px rgba(0, 0, 0, 0.28);
 }
-@media (max-width: 767px) {
+[data-theme='quip-light'] .quip-chat-drawer {
+  box-shadow: -16px 0 40px rgba(15, 17, 22, 0.12);
+}
+@media (min-width: 640px) {
+  .quip-chat-drawer--artifacts { max-width: 480px; }
+  .quip-chat-drawer--files { max-width: 380px; }
+}
+@media (max-width: 639px) {
   .quip-chat-drawer { box-shadow: none; }
 }
-
-/* Beta pill (top-right of hero) */
-.quip-beta {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 9px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.22em;
-  padding: 3px 7px;
-  border-radius: 5px;
-  color: #c4b5fd;
-  background: rgba(99, 102, 241, 0.18);
-  border: 1px solid rgba(165, 180, 252, 0.3);
-  backdrop-filter: blur(8px);
+@container chat-pane (min-width: 900px) {
+  .quip-chat-drawer {
+    position: static;
+    inset: auto;
+    z-index: auto;
+    flex-shrink: 0;
+    box-shadow: none;
+    max-width: none;
+  }
+  .quip-chat-drawer--artifacts { width: clamp(420px, 42%, 520px); }
+  .quip-chat-drawer--files { width: 360px; }
 }
-[data-theme='quip-light'] .quip-beta {
-  color: #4f46e5;
-  background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.25);
+@supports not (container-type: inline-size) {
+  @media (min-width: 1280px) {
+    .quip-chat-drawer {
+      position: static;
+      inset: auto;
+      z-index: auto;
+      flex-shrink: 0;
+      box-shadow: none;
+      max-width: none;
+    }
+    .quip-chat-drawer--artifacts { width: clamp(420px, 42%, 520px); }
+    .quip-chat-drawer--files { width: 360px; }
+  }
 }
 
-/* User bubble (asymmetric glass) */
+/* ── User message bubble (opaque tonal) ────────────────────────────── */
 .quip-user-bubble {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-  background-color: var(--quip-user-msg);
-  border: 1px solid var(--quip-glass-border-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 8px 20px -6px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(14px);
-  border-radius: 16px 16px 5px 16px;
-}
-[data-theme='quip-light'] .quip-user-bubble {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.75));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 20px -8px rgba(10, 10, 14, 0.12);
+  background: var(--quip-bg-elevated);
+  border: 1px solid var(--quip-border);
+  border-radius: 18px 18px 6px 18px;
 }
 
 /* ── Admin panel ──────────────────────────────────────────────────── */
-/* Page scaffold: responsive padding, max-width centering handled per page. */
 .admin-page {
   padding: 1rem;
   width: 100%;
@@ -595,7 +562,6 @@
 @media (min-width: 640px) { .admin-page { padding: 1.5rem; } }
 @media (min-width: 1024px) { .admin-page { padding: 2rem; } }
 
-/* Page header (icon + title + description + actions) */
 .admin-page-head {
   display: flex; align-items: flex-start; justify-content: space-between;
   gap: 0.75rem; margin-bottom: 1.25rem;
@@ -603,9 +569,9 @@
 .admin-page-icon {
   display: flex; align-items: center; justify-content: center;
   width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; flex-shrink: 0;
-  background: var(--quip-glass-bg); border: 1px solid var(--quip-glass-border-strong);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
   color: var(--quip-text-dim);
-  backdrop-filter: blur(10px);
 }
 .admin-page-title {
   font-family: 'Manrope', system-ui, sans-serif;
@@ -617,15 +583,12 @@
   font-size: 0.8125rem; color: var(--quip-text-muted); margin-top: 0.125rem;
 }
 
-/* Glass section card — matches the app's chat surfaces */
 .admin-card {
-  background: var(--quip-glass-bg);
-  border: 1px solid var(--quip-glass-border);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border);
   border-radius: 1rem;
   padding: 1rem;
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-  box-shadow: inset 0 1px 0 var(--quip-glass-highlight), 0 8px 24px -16px rgba(0,0,0,0.5);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-elevated);
 }
 @media (min-width: 640px) { .admin-card { padding: 1.25rem; } }
 .admin-card + .admin-card { margin-top: 1rem; }
@@ -637,23 +600,20 @@
   font-size: 0.8125rem; color: var(--quip-text-muted); margin-top: 0.125rem;
 }
 
-/* Responsive table: horizontal scroll instead of overflow */
 .admin-table-scroll {
   width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
   border-radius: 0.75rem;
 }
 .admin-table-scroll table { width: 100%; min-width: 34rem; }
 
-/* Mobile stat tiles inside cards */
 .admin-stat {
   background: var(--quip-bg-raised);
-  border: 1px solid var(--quip-glass-border);
+  border: 1px solid var(--quip-border);
   border-radius: 0.75rem; padding: 0.75rem 0.875rem;
 }
 .admin-stat-label { font-size: 0.6875rem; color: var(--quip-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .admin-stat-value { font-size: 1.125rem; font-weight: 700; color: var(--quip-text); margin-top: 0.25rem; }
 
-/* Horizontally scrollable tab strips (mobile nav, settings tabs) — hide scrollbar */
 .admin-tabstrip { scrollbar-width: none; -ms-overflow-style: none; }
 .admin-tabstrip::-webkit-scrollbar { display: none; }
 
@@ -672,58 +632,55 @@
 input, textarea, select { accent-color: var(--quip-link); }
 input::placeholder, textarea::placeholder { color: var(--quip-text-muted); opacity: 1; }
 
-.quip-mode-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  padding: 2px;
-  border: 1px solid var(--quip-border);
-  border-radius: 0.75rem;
-  background: var(--quip-input-bg);
-}
-.quip-mode-option {
-  padding: 0.4rem 0.6rem;
-  border: 0;
-  border-radius: 0.55rem;
-  background: transparent;
-  color: var(--quip-text-muted);
-  font-size: 0.6875rem;
-  font-weight: 550;
-  line-height: 1;
-  white-space: nowrap;
-  transition: color 140ms ease, background-color 140ms ease;
-}
-.quip-mode-option:hover:not(:disabled) { color: var(--quip-text); }
-.quip-mode-option.is-active {
-  color: var(--quip-text);
-  background: var(--quip-bg-raised);
-  box-shadow: inset 0 0 0 1px var(--quip-glass-border-strong);
-}
-.quip-mode-option:disabled { opacity: 0.45; }
-@media (max-width: 380px) {
-  .quip-mode-option { padding-inline: 0.45rem; font-size: 0.625rem; }
-}
-
 /* Controls must stay discoverable without a hover-capable mouse. */
 @media (hover: none) {
   .group .opacity-0 { opacity: 1; }
 }
 .group:focus-within .opacity-0 { opacity: 1; }
 
-/* ── Unified Activity Cards (tools, search, reasoning, research) ──── */
+/* ── Quiet inline activity disclosures (tools, search, reasoning) ──── */
+.quip-activity-quiet {
+  display: block;
+}
+.quip-activity-quiet-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin-left: -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--quip-text-dim);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--quip-d-1) ease, background-color var(--quip-d-1) ease;
+}
+.quip-activity-quiet-trigger:hover {
+  color: var(--quip-text);
+  background: var(--quip-hover);
+}
+.quip-activity-quiet-body {
+  margin-left: 6px;
+  margin-top: 4px;
+  padding-left: 12px;
+  border-left: 1.5px solid var(--quip-border-strong);
+}
+
+/* ── Opaque Activity Cards (active DeepResearchProgress, etc.) ─────── */
 .quip-activity-card {
   border-radius: 14px;
-  background: var(--quip-glass-bg);
-  border: 1px solid var(--quip-glass-border);
-  box-shadow: inset 0 1px 0 var(--quip-glass-highlight);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25);
-  backdrop-filter: blur(12px) saturate(1.25);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight);
   overflow: hidden;
   transition: border-color var(--quip-d-1) ease;
 }
 .quip-activity-card:hover {
-  border-color: var(--quip-glass-border-strong);
+  border-color: var(--quip-border-strong);
 }
 .quip-activity-header {
   display: flex;
@@ -764,33 +721,24 @@ button.quip-activity-header:hover {
   border: 1px solid var(--quip-border);
 }
 
-/* ── Voice Call Liquid Glass Card ─────────────────────────────────── */
+/* ── Voice Call Opaque Tonal Card ──────────────────────────────────── */
 .quip-voice-card {
   border-radius: 18px;
   padding: 12px 14px;
-  background: var(--quip-glass-bg);
-  border: 1px solid var(--quip-glass-border-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(1.5);
-  backdrop-filter: blur(24px) saturate(1.5);
-  box-shadow:
-    inset 0 1px 0 var(--quip-glass-highlight),
-    0 12px 32px -12px rgba(0, 0, 0, 0.45);
+  background: var(--quip-bg-raised);
+  border: 1px solid var(--quip-border-strong);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-elevated);
   transition: border-color var(--quip-d-2) ease, box-shadow var(--quip-d-2) ease;
 }
-[data-theme='quip-light'] .quip-voice-card {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 12px 28px -12px rgba(10, 10, 14, 0.14);
-}
 .quip-voice-card.is-active {
-  border-color: color-mix(in srgb, var(--quip-success) 45%, var(--quip-glass-border-strong));
+  border-color: color-mix(in srgb, var(--quip-success) 45%, var(--quip-border-strong));
   box-shadow:
-    inset 0 1px 0 var(--quip-glass-highlight),
+    inset 0 1px 0 var(--quip-surface-highlight),
     0 0 0 1px color-mix(in srgb, var(--quip-success) 20%, transparent),
-    0 12px 32px -12px rgba(0, 0, 0, 0.45);
+    var(--quip-shadow-elevated);
 }
 .quip-voice-card.is-error {
-  border-color: color-mix(in srgb, var(--quip-error) 45%, var(--quip-glass-border-strong));
+  border-color: color-mix(in srgb, var(--quip-error) 45%, var(--quip-border-strong));
 }
 
 .quip-voice-btn {
@@ -806,7 +754,7 @@ button.quip-activity-header:hover {
   cursor: pointer;
   color: var(--quip-text);
   background: var(--quip-hover);
-  border: 1px solid var(--quip-glass-border-strong);
+  border: 1px solid var(--quip-border-strong);
   transition: background-color var(--quip-d-1) ease, border-color var(--quip-d-1) ease, transform var(--quip-d-1) ease, opacity var(--quip-d-1) ease;
 }
 .quip-voice-btn:hover:not(:disabled) {
@@ -823,7 +771,6 @@ button.quip-activity-header:hover {
   color: var(--quip-btn-primary-text);
   background: var(--quip-btn-primary-bg);
   border-color: transparent;
-  box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.35);
 }
 .quip-voice-btn-primary:hover:not(:disabled) {
   background: var(--quip-btn-primary-bg);
@@ -833,7 +780,7 @@ button.quip-activity-header:hover {
   color: var(--quip-text);
   background: var(--quip-hover-strong);
   border-color: var(--quip-border-strong);
-  box-shadow: inset 0 1px 0 var(--quip-glass-highlight);
+  box-shadow: inset 0 1px 0 var(--quip-surface-highlight);
 }
 .quip-voice-btn-danger {
   color: #ffffff;
@@ -900,18 +847,15 @@ html:has(dialog:modal) {
 }
 .quip-dialog::backdrop {
   background-color: transparent;
-  backdrop-filter: blur(0px);
-  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-property: background-color, display, overlay;
   transition-duration: var(--quip-d-2);
   transition-timing-function: var(--quip-ease-out);
   transition-behavior: allow-discrete;
 }
 .quip-dialog[open]::backdrop {
   background-color: var(--quip-modal-scrim);
-  backdrop-filter: blur(4px);
   @starting-style {
     background-color: transparent;
-    backdrop-filter: blur(0px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -985,9 +929,8 @@ html:has(dialog:modal) {
   padding: 0.375rem;
   border-radius: 9999px;
   background: var(--quip-bg-elevated);
-  border: 1px solid var(--quip-glass-border);
-  -webkit-backdrop-filter: blur(12px) saturate(1.4);
-  backdrop-filter: blur(12px) saturate(1.4);
+  border: 1px solid var(--quip-border-strong);
+  box-shadow: var(--quip-shadow-elevated);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

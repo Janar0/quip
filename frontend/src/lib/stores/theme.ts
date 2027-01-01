@@ -19,7 +19,7 @@ function getInitialTheme(): ThemeName {
 function applyThemeToDom(t: ThemeName): void {
   if (typeof window === 'undefined') return;
   document.documentElement.style.background = '';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#ececee' : '#060606');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f8f8fa' : '#0f1012');
   document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', t);
   document.documentElement.dataset.theme = `quip-${t}`;
   if (t === 'light') {

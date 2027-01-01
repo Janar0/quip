@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import '@skeletonlabs/skeleton';
+@custom-variant dark (&:where(.dark, .dark *, [data-theme='quip-dark'], [data-theme='quip-dark'] *));
 
 /* ── Self-hosted fonts (woff2 served from node_modules via Vite) ─── */
 @import '@fontsource/inter/300.css';
@@ -17,4 +18,3 @@
 @import './lib/styles/base.css';
 @import './lib/styles/prose.css';
 @import './lib/styles/components.css';
-@import './lib/styles/theme-polish.css';
