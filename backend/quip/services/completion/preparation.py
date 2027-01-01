@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -28,6 +29,37 @@ from quip.services.workspaces import ensure_personal_workspace, get_workspace_fo
 logger = logging.getLogger(__name__)
 DEFAULT_MAX_TOKENS = 16384
 MAX_AUTO_OUTPUT_TOKENS = 32768
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def _message_contains_marker(content: object, needle: str) -> bool:
+    if isinstance(content, str):
+        return needle in content
+    if isinstance(content, list):
+        return any(isinstance(part, dict) and needle in str(part.get("text") or "") for part in content)
+    return False
+
+
+def _detect_context_signals(
+    query: str,
+    chain: list[Message],
+    file_path_map: dict[str, str],
+    system_prompt: str,
+    history: list[dict],
+) -> tuple[bool, bool, bool]:
+    """Detect lightweight context flags for progressive tool selection."""
+    recent_user_texts = [query or ""]
+    for msg in reversed(chain):
+        if msg.role == "user" and msg.content:
+            recent_user_texts.append(msg.content)
+            if len(recent_user_texts) >= 3:
+                break
+    has_urls = any(_URL_RE.search(text) for text in recent_user_texts if text)
+    has_attachments = bool(file_path_map) or any(bool((m.meta or {}).get("attachments")) for m in chain)
+    has_doc_images = "[image:" in system_prompt or any(
+        _message_contains_marker(m.get("content"), "[image:") for m in history
+    )
+    return has_urls, has_attachments, has_doc_images
 
 
 async def check_budget(user: User, db: AsyncSession, *, session_factory) -> None:
@@ -395,6 +427,9 @@ class PreparedPrompt:
     location: str
     max_tokens: int = DEFAULT_MAX_TOKENS
     research_context: str = ""
+    has_urls: bool = False
+    has_attachments: bool = False
+    has_doc_images: bool = False
 
     @property
     def is_ollama(self) -> bool:
@@ -463,6 +498,9 @@ async def prepare_prompt(
         research_context = system_prompt.strip()
     else:
         research_context = ""
+    has_urls, has_attachments, has_doc_images = _detect_context_signals(
+        query, chain, file_path_map, system_prompt, history
+    )
     if system_prompt:
         history.insert(0, {"role": "system", "content": system_prompt})
     desired_max_tokens = resolve_max_tokens(max_tokens, model_info, 0)
@@ -481,6 +519,9 @@ async def prepare_prompt(
         location,
         effective_max_tokens,
         research_context,
+        has_urls=has_urls,
+        has_attachments=has_attachments,
+        has_doc_images=has_doc_images,
     )
 
 

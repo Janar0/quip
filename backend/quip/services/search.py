@@ -129,11 +129,12 @@ async def _tavily_search(query: str, max_results: int) -> SearchResponse:
                 "https://api.tavily.com/search",
                 json={
                     "query": query,
+                    "search_depth": "basic",
                     "max_results": max_results,
                     "include_answer": False,
                     "include_raw_content": False,
                     "include_images": True,
-                    "include_image_descriptions": True,
+                    "include_image_descriptions": False,
                     "api_key": api_key,
                 },
             )

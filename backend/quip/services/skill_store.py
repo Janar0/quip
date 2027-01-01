@@ -192,26 +192,38 @@ def build_tools_for_api(
     search_mode: bool = False,
     search_enabled: bool,
     sandbox_available: bool,
+    unlocked_skills: set[str] | None = None,
+    has_attachments: bool = False,
 ) -> list[dict]:
-    """Assemble the tools list passed to the provider for one completion turn."""
+    """Assemble the progressive tools list passed to the provider for one completion turn.
+
+    `web_search` is always included directly when search is enabled (no load_skill roundtrip).
+    Heavy tools (`sandbox_*`, `generate_image`, `generate_music`) are included progressively:
+    when unlocked via `load_skill` (or automatically for `sandbox_*` when attachments exist).
+    """
     tools = list(base_tools)
-    img = _skills_cache.get("image_generation")
-    if img and img.enabled:
-        tools.append(image_tool)
-    music = _skills_cache.get("music_generation")
-    if music and music.enabled:
-        tools.append(music_tool)
+    unlocked = unlocked_skills or set()
+
     ws = _skills_cache.get("web_search")
     web_search_available = search_enabled and bool(ws and ws.enabled)
+    if web_search_available:
+        tools.extend(search_tools)
+
     if search_mode:
-        if web_search_available:
-            tools.extend(search_tools)
-    else:
-        sb = _skills_cache.get("sandbox")
-        if sb and sb.enabled and sandbox_available:
-            tools.extend(sandbox_tools)
-        if web_search_available:
-            tools.extend(search_tools)
+        return tools
+
+    sb = _skills_cache.get("sandbox")
+    if sb and sb.enabled and sandbox_available and (has_attachments or "sandbox" in unlocked):
+        tools.extend(sandbox_tools)
+
+    img = _skills_cache.get("image_generation")
+    if img and img.enabled and "image_generation" in unlocked:
+        tools.append(image_tool)
+
+    music = _skills_cache.get("music_generation")
+    if music and music.enabled and "music_generation" in unlocked:
+        tools.append(music_tool)
+
     return tools
 
 
@@ -219,13 +231,19 @@ def build_gated_tools_for_api(
     base_tools: list[dict],
     unlocked_gates: set[str],
     gated_tool_map: dict[str, list[dict]],
+    *,
+    search_tools: list[dict] | None = None,
+    search_enabled: bool = False,
 ) -> list[dict]:
-    """Assemble base tools + tools for unlocked gates only.
+    """Assemble base tools + direct web_search + tools for unlocked gates only.
 
-    Gated tools (web_search, sandbox, image_generation, music_generation)
-    only appear in the list after the model calls load_skill(skill_id).
+    Heavy gated tools (sandbox, image_generation, music_generation) only appear
+    in the list after the model calls load_skill(skill_id).
     """
     tools = list(base_tools)
+    ws = _skills_cache.get("web_search")
+    if search_tools and search_enabled and bool(ws and ws.enabled):
+        tools.extend(search_tools)
     for skill_id in unlocked_gates:
         skill_tools = gated_tool_map.get(skill_id)
         if skill_tools:

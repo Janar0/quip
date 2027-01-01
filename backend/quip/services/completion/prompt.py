@@ -69,11 +69,9 @@ class PromptBuilder:
             role = (
                 "You are QUIP, a helpful AI assistant. "
                 "The `load_skill` tool is always available — use it to get detailed instructions "
-                "for any skill. "
+                "and unlock heavy tools when needed. "
             )
             gated_capabilities = []
-            if search_enabled:
-                gated_capabilities.append("web_search")
             if sandbox_available:
                 gated_capabilities.append("sandbox")
             for cap in ("image_generation", "music_generation"):
@@ -85,20 +83,35 @@ class PromptBuilder:
                     "`load_skill` first — their tools appear only after you load the skill and "
                     "read its instructions. "
                 )
+            direct_parts = ["Artifacts", "widgets"]
+            if search_enabled and "web_search" in enabled_skills:
+                direct_parts.insert(0, "`web_search`")
             role += (
-                "Artifacts, widgets, and read_url are available directly. "
+                f"{', '.join(direct_parts)} are available directly (no `load_skill` needed). "
                 "When the user's message contains an http/https URL, call `read_url` on it "
                 "to fetch its content before answering."
             )
         else:
-            skill_examples = "how to format a plot artifact or use the sandbox"
-            if search_enabled:
-                skill_examples += " or the web search answer style"
-            role = (
-                "You are QUIP, a helpful AI assistant. "
-                "You have named skills you can load on demand with the `load_skill` tool. "
-                f"When you need details for a capability you don't remember (e.g. {skill_examples}), "
-                "call `load_skill` with its name before using it. "
+            progressive_caps = []
+            if sandbox_available:
+                progressive_caps.append("`sandbox`")
+            for cap in ("image_generation", "music_generation"):
+                if cap in enabled_skills:
+                    progressive_caps.append(f"`{cap}`")
+            role = "You are QUIP, a helpful AI assistant. "
+            if search_enabled and "web_search" in enabled_skills:
+                role += (
+                    "`web_search` is ready directly — do not call `load_skill('web_search')`. "
+                    "`read_url` unlocks automatically when a URL is shared or after searching. "
+                )
+            if progressive_caps:
+                role += (
+                    f"Call `load_skill(name)` to unlock {', '.join(progressive_caps)} tools or fetch "
+                    "widget/artifact instructions when needed. "
+                )
+            else:
+                role += "Use `load_skill(name)` when you need detailed widget or artifact instructions. "
+            role += (
                 "When the user's message contains an http/https URL, call `read_url` on it "
                 "to fetch its content before answering."
             )
@@ -120,10 +133,9 @@ class PromptBuilder:
         if sandbox_available:
             file_rule = (
                 "When the user asks to create or export a downloadable file (docx, pdf, xlsx, pptx, "
-                "csv, txt, md, etc.), use the `sandbox` skill"
-                + (" (call `load_skill('sandbox')` first)" if tool_gating_enabled else "")
-                + " to generate the actual file in the workspace. Never fabricate `sandbox:/` or "
-                "`/mnt/data/` download links for files you did not actually create with a tool."
+                "csv, txt, md, etc.), use the `sandbox` skill (call `load_skill('sandbox')` first "
+                "if sandbox tools are not yet loaded) to generate the actual file in the workspace. "
+                "Never fabricate `sandbox:/` or `/mnt/data/` download links for files you did not actually create with a tool."
             )
             parts.append(file_rule)
         else:
@@ -145,13 +157,15 @@ class PromptBuilder:
 
         # Fast-search mode: inject full skill body directly (no lazy
         # load_skill round-trip) only when user explicitly asks search mode.
+        # In normal mode, exclude `web_search` from the lazy index because the
+        # tool is directly available on Round 1 (avoiding a wasted load_skill call).
         if search_mode and "fast_search" in enabled_skills:
             skill = get_skill("fast_search")
             if skill and skill.prompt_instructions:
                 parts.append(skill.prompt_instructions)
-            lazy_skills = enabled_skills - {"fast_search"}
+            lazy_skills = enabled_skills - {"fast_search", "web_search"}
         else:
-            lazy_skills = enabled_skills
+            lazy_skills = enabled_skills - ({"web_search"} if search_enabled else set())
 
         index = list_skill_index(lazy_skills)
         if index:
@@ -240,20 +254,26 @@ class PromptBuilder:
         search_mode: bool,
         search_enabled: bool,
         sandbox_available: bool,
+        *,
+        has_urls: bool = False,
+        has_attachments: bool = False,
+        has_doc_images: bool = False,
+        search_used: bool = False,
     ) -> list[dict]:
-        """Build the tool list for API requests, respecting gating."""
-        base_tools = [
-            LOAD_SKILL_TOOL,
-            WIDGET_TOOL,
-            READ_URL_TOOL,
-            GET_DOCUMENT_IMAGE_TOOL,
-        ]
+        """Build the lean progressive tool list for API requests."""
+        base_tools = [LOAD_SKILL_TOOL, WIDGET_TOOL]
+        if has_urls or search_used or search_mode:
+            base_tools.append(READ_URL_TOOL)
+        if has_doc_images:
+            base_tools.append(GET_DOCUMENT_IMAGE_TOOL)
 
         if tool_gating_enabled and not search_mode:
             return build_gated_tools_for_api(
                 base_tools=base_tools,
                 unlocked_gates=loaded_skills,
                 gated_tool_map=GATED_TOOL_MAP,
+                search_tools=SEARCH_TOOLS,
+                search_enabled=search_enabled,
             )
         return build_tools_for_api(
             base_tools=base_tools,
@@ -264,4 +284,6 @@ class PromptBuilder:
             search_mode=search_mode,
             search_enabled=search_enabled,
             sandbox_available=sandbox_available,
+            unlocked_skills=loaded_skills,
+            has_attachments=has_attachments,
         )

@@ -135,7 +135,7 @@ async def test_tool_gating_defaults_false_and_search_disabled_blocks_load_and_ex
         sandbox_available=True,
     )
     tool_names = {t["function"]["name"] for t in tools}
-    assert {"web_search", "sandbox_execute", "generate_image", "generate_music"} <= tool_names
+    assert tool_names == {"web_search", "use_widget", "load_skill"}
 
     # With search_enabled=False, load_skill("web_search") and web_search execution both return error JSON.
     set_setting("search_enabled", "false")

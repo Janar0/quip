@@ -33,6 +33,53 @@ class ToolExecutor:
             return None
 
     @staticmethod
+    def _parse_raw_result(raw: str) -> dict:
+        try:
+            parsed_result = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            parsed_result = {
+                "stdout": str(raw),
+                "stderr": "",
+                "exit_code": 0,
+                "files_created": [],
+            }
+        return parsed_result
+
+    @staticmethod
+    async def execute_streaming(
+        accumulated_tool_calls: list[AccumulatedToolCall],
+        sandbox,
+        chat_id: str,
+        loaded_skills: set[str],
+        user_id,
+    ):
+        """Execute tool calls concurrently, yielding (index, (name, parsed, raw), sandbox) as each finishes."""
+        need_sandbox = any(tc.function_name in SANDBOX_TOOL_NAMES for tc in accumulated_tool_calls)
+        if need_sandbox and not sandbox:
+            sandbox = await ToolExecutor.ensure_sandbox(user_id, chat_id, sandbox)
+
+        async def _indexed_run(index: int, tc: AccumulatedToolCall):
+            raw = await run_tool_call(
+                tc,
+                sandbox_manager=sandbox_manager,
+                sandbox=sandbox,
+                chat_id=chat_id,
+                loaded_skills=loaded_skills,
+                user_id=user_id,
+            )
+            return index, (tc.function_name, ToolExecutor._parse_raw_result(raw), raw)
+
+        tasks = [asyncio.create_task(_indexed_run(idx, tc)) for idx, tc in enumerate(accumulated_tool_calls)]
+        try:
+            for finished in asyncio.as_completed(tasks):
+                index, item = await finished
+                yield index, item, sandbox
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+
+    @staticmethod
     async def execute(
         accumulated_tool_calls: list[AccumulatedToolCall],
         sandbox,
@@ -59,19 +106,10 @@ class ToolExecutor:
             )
         )
 
-        parsed: list[tuple[str, dict, str]] = []
-        for tc, raw in zip(accumulated_tool_calls, raw_results):
-            try:
-                parsed_result = json.loads(raw)
-            except (json.JSONDecodeError, TypeError):
-                parsed_result = {
-                    "stdout": str(raw),
-                    "stderr": "",
-                    "exit_code": 0,
-                    "files_created": [],
-                }
-            parsed.append((tc.function_name, parsed_result, raw))
-
+        parsed: list[tuple[str, dict, str]] = [
+            (tc.function_name, ToolExecutor._parse_raw_result(raw), raw)
+            for tc, raw in zip(accumulated_tool_calls, raw_results)
+        ]
         return sandbox, parsed
 
     @staticmethod

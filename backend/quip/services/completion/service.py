@@ -219,6 +219,9 @@ async def _generate(prompt, *, chat_event, chat, user, request, identity_query=N
         supports_tools=prompt.model_info.get("supports_tools", True),
         context_length=prompt.model_info.get("context_length", 0),
         max_tokens=prompt.max_tokens,
+        has_urls=getattr(prompt, "has_urls", False),
+        has_attachments=getattr(prompt, "has_attachments", False),
+        has_doc_images=getattr(prompt, "has_doc_images", False),
     )
     result = StreamResult()
     frames = orchestrator.run(chat_id=str(chat.id), user_id=user.id, max_rounds=8 if prompt.search_mode else 20)

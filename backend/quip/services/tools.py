@@ -94,9 +94,8 @@ LOAD_SKILL_TOOL = {
     "function": {
         "name": "load_skill",
         "description": (
-            "Fetch detailed instructions for a named skill from the skill registry. "
-            "Call this before using a capability whose specifics you don't remember "
-            "(e.g. `sandbox`, `artifact_plot`, `web_search`, `fast_search`)."
+            "Fetch detailed instructions and unlock tools for a named skill from the skill registry "
+            "(e.g. `sandbox`, `image_generation`, `music_generation`, `artifact_plot`, or a widget schema)."
         ),
         "parameters": {
             "type": "object",
@@ -215,10 +214,9 @@ SEARCH_TOOLS = [
         "function": {
             "name": "web_search",
             "description": (
-                "Search the web for current information. "
-                "USE ONLY: recent facts, current events, prices, data you cannot verify from training data. "
-                "DO NOT USE: general knowledge, definitions, stable facts, arithmetic, creative tasks, opinions. "
-                "Call load_skill('web_search') for full usage instructions."
+                "Search the web for current or verifiable facts (news, weather, prices, versions, dates). "
+                "For straightforward facts, 1 focused query is enough — answer directly from snippets "
+                "unless a key detail is missing. Do not use for stable general knowledge or arithmetic."
             ),
             "parameters": {
                 "type": "object",
@@ -329,13 +327,10 @@ WIDGET_TOOL = {
     "function": {
         "name": "use_widget",
         "description": (
-            "Render a visual widget card in the chat. "
-            "For built-in/admin API widgets: pass params. For built-in/admin content widgets: pass data with all "
-            "fields filled (call load_skill(name) first with the widget name from the 'Available skills' index "
-            "to get its data schema). For an ad-hoc custom interactive widget (calculator, timer, visualizer, "
-            "quiz, custom card): pass name='custom' with data={title?, html, css?, js?} using QUIP CSS variables "
-            "(--quip-bg, --quip-bg-raised, --quip-text, --quip-text-dim, --quip-text-muted, --quip-border, "
-            "--quip-link, --quip-success, --quip-warning, --quip-error, --quip-radius) — no load_skill needed."
+            "Render a visual widget card. Pass params for API widgets, data for built-in widgets "
+            "(call load_skill(name) first if you need the schema), or name='custom' with "
+            "data={title?, html, css?, js?} using QUIP CSS vars (--quip-bg, --quip-bg-raised, "
+            "--quip-text, --quip-text-dim, --quip-border, --quip-link)."
         ),
         "parameters": {
             "type": "object",
@@ -359,10 +354,10 @@ WIDGET_TOOL = {
 }
 
 
-# Mapping from skill ID to the list of tool dicts gated behind load_skill.
-# Tools not listed here are always available (base tools: load_skill, read_url, use_widget, get_document_image).
+# Mapping from skill ID to the list of tool dicts unlocked on demand via load_skill
+# (or auto-unlocked by context, e.g. sandbox when files are attached).
+# web_search is NEVER gated behind load_skill so searches start on Round 1 immediately.
 GATED_TOOL_MAP: dict[str, list[dict]] = {
-    "web_search": list(SEARCH_TOOLS),
     "sandbox": list(SANDBOX_TOOLS),
     "image_generation": [dict(GENERATE_IMAGE_TOOL)],
     "music_generation": [dict(GENERATE_MUSIC_TOOL)],

@@ -15,6 +15,7 @@ from quip.services.streaming import (
 from quip.services.tools import accumulate_tool_calls
 
 logger = logging.getLogger(__name__)
+_REAL_TOOL_EXECUTE = ToolExecutor.execute
 _SEARCH_TOOL_LIMITS = {"web_search": 5, "read_url": 2}
 _MAX_TOOL_RESULT_CHARS = 24_000
 _TOOL_HEAD_CHARS = 18_000
@@ -47,6 +48,9 @@ class StreamOrchestrator:
         supports_tools: bool = True,
         context_length: int = 0,
         max_tokens: int | None = None,
+        has_urls: bool = False,
+        has_attachments: bool = False,
+        has_doc_images: bool = False,
     ):
         self.messages = messages
         self.model = model
@@ -60,6 +64,10 @@ class StreamOrchestrator:
         self.supports_tools = supports_tools
         self.context_length = context_length
         self.max_tokens = max_tokens
+        self.has_urls = has_urls
+        self.has_attachments = has_attachments
+        self.has_doc_images = has_doc_images
+        self.search_used = False
 
     def _build_tools(self) -> list[dict]:
         if not self.supports_tools:
@@ -70,6 +78,10 @@ class StreamOrchestrator:
             search_mode=self.search_mode,
             search_enabled=self.search_enabled,
             sandbox_available=self.sandbox_available,
+            has_urls=self.has_urls,
+            has_attachments=self.has_attachments,
+            has_doc_images=self.has_doc_images,
+            search_used=self.search_used,
         )
 
     @staticmethod
@@ -350,39 +362,34 @@ class StreamOrchestrator:
                 allowed_calls.append(tc)
                 allowed_indexes.append(index)
 
-            if allowed_calls:
-                sandbox, executed_results = await ToolExecutor.execute(
-                    allowed_calls,
-                    sandbox,
-                    chat_id,
-                    self.loaded_skills,
-                    user_id,
-                )
-            else:
-                executed_results = []
-            results_by_index = dict(blocked_results)
-            results_by_index.update(zip(allowed_indexes, executed_results))
-
-            # Emit tool_results and build tool messages
+            # Process results and stream each tool_result SSE event immediately
+            # as soon as its call completes (while keeping self.messages ordered
+            # deterministically by original tool-call index).
             pending_images: list[tuple[str, str]] = []
-            sources_changed = False
-            for index, tc in enumerate(accumulated_tool_calls):
-                name, parsed, raw = results_by_index[index]
+            tool_messages_by_index: dict[int, dict] = {}
+
+            def _handle_one_result(index: int, tc, item: tuple[str, dict, str]) -> list[str]:
+                nonlocal emitted_image_count
+                frames_out: list[str] = []
+                name, parsed, raw = item
+                if name == "web_search":
+                    self.search_used = True
                 is_error = bool(parsed.get("error") or parsed.get("exit_code", 0) != 0)
                 status = "error" if is_error else "completed"
                 clean_raw = raw
+                item_sources_changed = False
                 if isinstance(parsed, dict) and not is_error:
                     mutated = False
                     if name == "web_search" and parsed.get("status") in {"success", "partial"}:
                         if source_registry.annotate_web_search(parsed):
-                            sources_changed = True
+                            item_sources_changed = True
                         if any(isinstance(row, dict) and "citation_id" in row for row in (parsed.get("results") or [])):
                             mutated = True
                         if ToolExecutor.register_search_images(parsed, accumulated_images, limit=10):
                             mutated = True
                     elif name == "read_url":
                         if source_registry.annotate_read_url(parsed):
-                            sources_changed = True
+                            item_sources_changed = True
                         if "citation_id" in parsed:
                             mutated = True
                     if mutated:
@@ -395,16 +402,62 @@ class StreamOrchestrator:
                         label = f"{parsed_copy.get('ref') or name}" + (f" (page {page})" if page is not None else "")
                         pending_images.append((label, data_url))
                     clean_raw = json.dumps(parsed_copy)
-                yield sse_event(
-                    "tool_result",
-                    {
-                        "id": tc.id,
-                        "name": name,
-                        "result": clean_raw,
-                        "status": status,
-                    },
+                frames_out.append(
+                    sse_event(
+                        "tool_result",
+                        {
+                            "id": tc.id,
+                            "name": name,
+                            "result": clean_raw,
+                            "status": status,
+                        },
+                    )
                 )
-                self.messages.append({"role": "tool", "tool_call_id": tc.id, "content": _cap_tool_content(clean_raw)})
+                if item_sources_changed:
+                    frames_out.append(sse_event("sources", {"sources": source_registry.to_list()}))
+                new_imgs = list(accumulated_images.values())[emitted_image_count:10]
+                if new_imgs:
+                    frames_out.append(sse_event("search_images", {"images": new_imgs, "append": True}))
+                    emitted_image_count = min(len(accumulated_images), 10)
+                tool_messages_by_index[index] = {
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": _cap_tool_content(clean_raw),
+                }
+                return frames_out
+
+            for blocked_index in sorted(blocked_results):
+                for frame in _handle_one_result(
+                    blocked_index, accumulated_tool_calls[blocked_index], blocked_results[blocked_index]
+                ):
+                    yield frame
+
+            if allowed_calls:
+                if ToolExecutor.execute is _REAL_TOOL_EXECUTE:
+                    async for rel_idx, item, sandbox in ToolExecutor.execute_streaming(
+                        allowed_calls,
+                        sandbox,
+                        chat_id,
+                        self.loaded_skills,
+                        user_id,
+                    ):
+                        orig_index = allowed_indexes[rel_idx]
+                        for frame in _handle_one_result(orig_index, accumulated_tool_calls[orig_index], item):
+                            yield frame
+                else:
+                    sandbox, executed_results = await ToolExecutor.execute(
+                        allowed_calls,
+                        sandbox,
+                        chat_id,
+                        self.loaded_skills,
+                        user_id,
+                    )
+                    for orig_index, item in zip(allowed_indexes, executed_results):
+                        for frame in _handle_one_result(orig_index, accumulated_tool_calls[orig_index], item):
+                            yield frame
+
+            for index in range(len(accumulated_tool_calls)):
+                self.messages.append(tool_messages_by_index[index])
 
             if pending_images:
                 labels = ", ".join(label for label, _ in pending_images)
@@ -426,16 +479,7 @@ class StreamOrchestrator:
                         content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
                     self.messages.append({"role": "user", "content": content_parts})
 
-            if sources_changed:
-                yield sse_event("sources", {"sources": source_registry.to_list()})
-
             force_synthesis = self.search_mode and searches_used >= 5 and reads_used >= 2
-
-            # Emit newly discovered search images in all modes
-            new_imgs = list(accumulated_images.values())[emitted_image_count:10]
-            if new_imgs:
-                yield sse_event("search_images", {"images": new_imgs, "append": True})
-                emitted_image_count = min(len(accumulated_images), 10)
 
         # Emit final image grid
         if accumulated_images:
