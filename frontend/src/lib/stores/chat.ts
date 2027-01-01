@@ -67,11 +67,23 @@ export interface ResearchSourceInfo {
   url: string;
 }
 
+export interface ResearchSubAgentInfo {
+  task_id: string;
+  kind?: string;
+  type?: string;
+  status: string;
+  goal?: string;
+  detail?: string;
+  result?: string;
+  error?: string;
+}
+
 export interface ResearchSnapshotInfo {
   progress?: ResearchStatusInfo[];
-  subagents?: Record<string, { task_id: string; kind?: string; status: string; goal?: string }>;
+  subagents?: Record<string, ResearchSubAgentInfo>;
   errors?: { message: string }[];
   sources?: ResearchSourceInfo[];
+  search_images?: SearchImageInfo[];
   usage?: Record<string, unknown>;
   truncated?: boolean;
 }

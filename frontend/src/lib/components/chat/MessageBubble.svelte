@@ -430,6 +430,9 @@
           status={message.research.status}
           errors={message.research.snapshot.errors ?? []}
           truncated={message.research.snapshot.truncated ?? false}
+          subagents={message.research.snapshot.subagents}
+          chatId={message.chat_id}
+          runId={message.research.runId}
           onStop={() => stopResearchRun(message.chat_id, message.research!.runId)}
         />
       {/if}

@@ -1,6 +1,9 @@
 <script lang="ts">
-  import type { ResearchRunStatus, ResearchStatusInfo } from '$lib/stores/chat';
+  import type { ResearchRunStatus, ResearchSnapshotInfo, ResearchStatusInfo } from '$lib/stores/chat';
+  import { steerChatRun } from '$lib/api/chat-runs';
+  import SubAgentCard from '$lib/components/chat/SubAgentCard.svelte';
   import { t } from 'svelte-i18n';
+  import { toast } from 'svelte-sonner';
 
   let {
     history,
@@ -8,6 +11,9 @@
     status = 'running',
     errors = [],
     truncated = false,
+    subagents,
+    chatId,
+    runId,
     onStop,
   }: {
     history: ResearchStatusInfo[];
@@ -15,16 +21,43 @@
     status?: ResearchRunStatus;
     errors?: { message: string }[];
     truncated?: boolean;
+    subagents?: ResearchSnapshotInfo['subagents'];
+    chatId?: string;
+    runId?: string;
     onStop?: () => void;
   } = $props();
 
   let manualToggle = $state<boolean | null>(null);
+  let steerText = $state('');
+  let isSteering = $state(false);
   let isRunning = $derived(status === 'queued' || status === 'running' || status === 'cancelling');
   let isDone = $derived(!isRunning);
   let isError = $derived(status === 'failed' || status === 'interrupted');
   let isSynthesizing = $derived(current.phase === 'synthesizing');
   let expanded = $derived(manualToggle ?? isRunning);
   let showTimeline = $derived(expanded);
+  let subagentList = $derived(Object.values(subagents ?? {}));
+  let canSteer = $derived(isRunning && Boolean(chatId && runId));
+
+  async function handleSteer(e: SubmitEvent) {
+    e.preventDefault();
+    const trimmed = steerText.trim();
+    if (!trimmed || !chatId || !runId || isSteering) return;
+    isSteering = true;
+    try {
+      const ok = await steerChatRun(chatId, runId, trimmed);
+      if (ok) {
+        steerText = '';
+        toast.success($t('research.steerSent'));
+      } else {
+        toast.error($t('research.steerFailed'));
+      }
+    } catch {
+      toast.error($t('research.steerFailed'));
+    } finally {
+      isSteering = false;
+    }
+  }
   const statusLabels: Record<ResearchRunStatus, string> = {
     queued: 'research.status.queued',
     running: 'research.status.running',
@@ -167,9 +200,48 @@
                 {/if}
                 <span>{$t('research.synthesizing')}</span>
               </div>
+
+            {:else if step.phase === 'steering'}
+              <div class="flex items-center gap-1.5 text-[11.5px] text-muted">
+                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-link)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+                <span class="truncate">
+                  {$t('research.steeringApplied')}{#if step.detail}: {step.detail}{/if}
+                </span>
+              </div>
             {/if}
           {/each}
         </div>
+      {/if}
+
+      {#if showTimeline && subagentList.length > 0}
+        <div class="space-y-1.5 pt-1">
+          {#each subagentList as agent (agent.task_id)}
+            <SubAgentCard {agent} />
+          {/each}
+        </div>
+      {/if}
+
+      {#if showTimeline && canSteer}
+        <form class="flex items-center gap-1.5 pt-1" onsubmit={handleSteer}>
+          <input
+            type="text"
+            bind:value={steerText}
+            disabled={isSteering}
+            maxlength="2000"
+            placeholder={$t('research.steerPlaceholder')}
+            aria-label={$t('research.steerPlaceholder')}
+            class="flex-1 min-w-0 px-2.5 py-1 rounded-lg text-[11.5px] focus:outline-none disabled:opacity-50"
+            style="background: var(--quip-bg-raised); border: 1px solid var(--quip-border); color: var(--quip-text)"
+          />
+          <button
+            type="submit"
+            disabled={isSteering || !steerText.trim()}
+            class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+            style="background: var(--quip-bg-raised); border: 1px solid var(--quip-border); color: var(--quip-text)"
+          >
+            {$t('research.steerSend')}
+          </button>
+        </form>
       {/if}
 
       {#if errors.length > 0}

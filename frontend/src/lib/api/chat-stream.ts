@@ -1,6 +1,7 @@
 /** Translate completion events into chat state; transport framing lives in sse.ts. */
-import { messages, chatList, activeChat, type ContentBlock, type MessageInfo, type SearchImageInfo, type ResearchRunInfo } from '$lib/stores/chat';
+import { messages, chatList, activeChat, type ContentBlock, type MessageInfo, type ResearchSubAgentInfo, type SearchImageInfo, type ResearchRunInfo } from '$lib/stores/chat';
 import { extractStreamingArtifacts } from '$lib/utils/artifacts';
+import { mergeResearchSubagents } from './research-projection';
 import { readSSE } from './sse';
 import type { Writable } from 'svelte/store';
 
@@ -207,13 +208,55 @@ export async function processSSEStream(
           const taskId = String(data.task_id ?? '');
           if (!taskId) return m;
           const previous = subagents[taskId];
-          subagents[taskId] = {
+          const nextAgent: ResearchSubAgentInfo = {
+            ...previous,
             task_id: taskId,
             kind: String(data.kind ?? previous?.kind ?? 'agent'),
             goal: String(data.goal ?? previous?.goal ?? ''),
             status: currentEvent === 'subagent_spawned' ? 'running' : currentEvent === 'subagent_error' ? 'error' : 'done',
           };
+          if (currentEvent === 'subagent_result') {
+            const rawResult =
+              typeof data.result === 'string'
+                ? data.result
+                : data.result && typeof data.result === 'object'
+                  ? (data.result as Record<string, unknown>).summary ?? (data.result as Record<string, unknown>).artifact ?? ''
+                  : '';
+            if (rawResult) nextAgent.result = String(rawResult).slice(0, 2000);
+          } else if (currentEvent === 'subagent_error') {
+            const errMsg = String(data.message ?? '');
+            if (errMsg) nextAgent.error = errMsg.slice(0, 1000);
+          }
+          subagents[taskId] = nextAgent;
           return { ...m, research: { ...m.research, snapshot: { ...m.research.snapshot, subagents } } };
+        }));
+      } else if (currentEvent === 'subagent_progress') {
+        const targetId = messageId || 'streaming';
+        const taskId = String(data.task_id ?? '');
+        const chunk = String(data.detail ?? '');
+        if (taskId && chunk) {
+          streamMessages.update((msgs) => msgs.map((m) => {
+            if (m.id !== targetId || !m.research) return m;
+            const subagents = { ...(m.research.snapshot.subagents ?? {}) };
+            const previous: ResearchSubAgentInfo = subagents[taskId] ?? {
+              task_id: taskId,
+              kind: String(data.kind ?? 'agent'),
+              status: 'running',
+              goal: String(data.goal ?? ''),
+            };
+            const detail = ((previous.detail ?? '') + chunk).slice(-2000);
+            subagents[taskId] = { ...previous, detail };
+            return { ...m, research: { ...m.research, snapshot: { ...m.research.snapshot, subagents } } };
+          }));
+        }
+      } else if (currentEvent === 'steering_applied') {
+        const targetId = messageId || 'streaming';
+        const instruction = String(data.instruction ?? '').trim();
+        const step = instruction ? { phase: 'steering', detail: instruction } : { phase: 'steering' };
+        streamMessages.update((msgs) => msgs.map((m) => {
+          if (m.id !== targetId || !m.research) return m;
+          const progress = [...(m.research.snapshot.progress ?? []), step].slice(-40);
+          return { ...m, research: { ...m.research, snapshot: { ...m.research.snapshot, progress } } };
         }));
       } else if (currentEvent === 'sources') {
         const targetId = messageId || 'streaming';
@@ -224,9 +267,14 @@ export async function processSSEStream(
         updateResearchSnapshot(targetId, { sources: incoming }, streamMessages);
       } else if (currentEvent === 'research_snapshot') {
         const targetId = messageId || 'streaming';
-        streamMessages.update((msgs) => msgs.map((m) => m.id === targetId && m.research
-          ? { ...m, research: { ...m.research, snapshot: data.snapshot ?? {} } }
-          : m));
+        streamMessages.update((msgs) => msgs.map((m) => {
+          if (m.id !== targetId || !m.research) return m;
+          const incoming = (data.snapshot ?? {}) as ResearchRunInfo['snapshot'];
+          const nextSnapshot = incoming.subagents
+            ? { ...incoming, subagents: mergeResearchSubagents(m.research.snapshot.subagents, incoming.subagents) }
+            : incoming;
+          return { ...m, research: { ...m.research, snapshot: nextSnapshot } };
+        }));
       } else if (currentEvent === 'run_status') {
         const targetId = messageId || 'streaming';
         streamMessages.update((msgs) => msgs.map((m) => m.id === targetId && m.research

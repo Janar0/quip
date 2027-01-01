@@ -1,9 +1,26 @@
-import type { MessageInfo, ResearchRunInfo, ResearchRunStatus } from '$lib/stores/chat';
+import type { MessageInfo, ResearchRunInfo, ResearchRunStatus, ResearchSnapshotInfo } from '$lib/stores/chat';
 
 let researchReportRequestSequence = 0;
 
 export function isActiveResearch(status: ResearchRunStatus): boolean {
   return status === 'queued' || status === 'running' || status === 'cancelling';
+}
+
+export function mergeResearchSubagents(
+  local: ResearchSnapshotInfo['subagents'],
+  incoming: ResearchSnapshotInfo['subagents'],
+): ResearchSnapshotInfo['subagents'] {
+  if (!incoming || !local) return incoming;
+  const merged: NonNullable<ResearchSnapshotInfo['subagents']> = {};
+  for (const [taskId, serverAgent] of Object.entries(incoming)) {
+    const localAgent = local[taskId];
+    if (localAgent?.detail && localAgent.detail.length > (serverAgent.detail?.length ?? 0)) {
+      merged[taskId] = { ...serverAgent, detail: localAgent.detail };
+    } else {
+      merged[taskId] = serverAgent;
+    }
+  }
+  return merged;
 }
 
 export type ResearchReportFreshness = {
@@ -53,8 +70,15 @@ export function projectResearchRun(
     && message.role === 'assistant'
     && saved?.id === message.id
     && (!previousSaved || message.content === previousSaved.content || localTextCameFromStream);
+  const mergedSubagents = run.snapshot?.subagents
+    ? mergeResearchSubagents(message.research?.snapshot?.subagents, run.snapshot.subagents)
+    : undefined;
+  const projectedSnapshot = mergedSubagents
+    ? { ...run.snapshot, subagents: mergedSubagents }
+    : (run.snapshot ?? {});
   const projectedResearch: ResearchRunInfo = {
     ...run,
+    snapshot: projectedSnapshot,
     status: statusUnchangedSinceRequest ? run.status : currentStatus ?? run.status,
     reportSyncStreamedContent: freshness.streamedContentAtRequest,
     reportSyncStatusAtRequest: freshness.statusAtRequest,
