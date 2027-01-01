@@ -13,6 +13,33 @@ GENERATED_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "genera
 MUSIC_MODEL_DEFAULT = "google/lyria-3-clip-preview"
 
 
+def _decode_audio_chunks(chunks: list[str]) -> bytes:
+    """Decode streaming base64 audio chunks, supporting per-chunk padding or split streams."""
+    decoded = bytearray()
+    pending: list[str] = []
+    for raw in chunks:
+        chunk = "".join(raw.split())
+        if not chunk:
+            continue
+        if not pending and (chunk.endswith("=") or len(chunk) % 4 == 0):
+            try:
+                decoded.extend(base64.b64decode(chunk, validate=True))
+                continue
+            except Exception:
+                pass
+        pending.append(chunk)
+        if chunk.endswith("="):
+            joined = "".join(pending)
+            pad = (-len(joined)) % 4
+            decoded.extend(base64.b64decode(joined + ("=" * pad)))
+            pending.clear()
+    if pending:
+        joined = "".join(pending)
+        pad = (-len(joined)) % 4
+        decoded.extend(base64.b64decode(joined + ("=" * pad)))
+    return bytes(decoded)
+
+
 async def generate_music(
     prompt: str,
     model: str = "",
@@ -81,22 +108,29 @@ async def generate_music(
                     break
                 try:
                     chunk = json.loads(data_str)
-                    delta = chunk["choices"][0].get("delta", {})
-                    audio = delta.get("audio", {})
-                    if audio.get("data"):
-                        audio_chunks.append(audio["data"])
-                    if audio.get("transcript"):
-                        transcript_chunks.append(audio["transcript"])
-                    usage = chunk.get("usage", {})
-                    if usage:
-                        generation_cost = float(usage.get("cost", 0) or usage.get("total_cost", 0) or 0)
-                except Exception:
+                except json.JSONDecodeError:
                     continue
+                err = chunk.get("error")
+                if err:
+                    msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                    raise ValueError(f"Music generation failed: {msg}")
+                usage = chunk.get("usage")
+                if isinstance(usage, dict) and usage:
+                    generation_cost = float(usage.get("cost", 0) or usage.get("total_cost", 0) or 0)
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                delta = choices[0].get("delta") or {}
+                audio = delta.get("audio") or {}
+                if audio.get("data"):
+                    audio_chunks.append(audio["data"])
+                if audio.get("transcript"):
+                    transcript_chunks.append(audio["transcript"])
 
     if not audio_chunks:
         raise ValueError("No audio returned by the model. Try a different prompt.")
 
-    audio_bytes = base64.b64decode("".join(audio_chunks))
+    audio_bytes = _decode_audio_chunks(audio_chunks)
 
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4()}.wav"

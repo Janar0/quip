@@ -1,5 +1,20 @@
 """Skill: sports — Display sports match scores or standings. Use when user asks about sports scores"""
 
+
+async def _handler(payload: dict) -> dict:
+    """Normalize widget payload and expose boolean section flags for Mustache."""
+    if not isinstance(payload, dict):
+        raw = {}
+    elif "data" in payload and isinstance(payload["data"], dict):
+        raw = payload["data"]
+    else:
+        raw = payload
+    result = dict(raw)
+    result["has_events"] = bool(result.get("events"))
+    result["has_teams"] = bool(result.get("teams"))
+    return result
+
+
 SKILL = {
     "id": "sports",
     "name": "Sports",
@@ -10,6 +25,7 @@ SKILL = {
     "enabled": True,
     "is_builtin": True,
     "is_internal": False,
+    "handler": _handler,
     "prompt_instructions": """Widget: sports — display a match score or standings card.
 
 Call: use_widget(name="sports", data={...})
@@ -74,20 +90,20 @@ Use web_search to get accurate current data before calling this widget.""",
       <div class="ws-team-name">{{away.name}}</div>
     </div>
   </div>
-  {{#events}}
+  {{#has_events}}
   <div class="ws-events">
     {{#events}}<div class="ws-event">{{.}}</div>{{/events}}
   </div>
-  {{/events}}
+  {{/has_events}}
   {{/home}}
-  {{#teams}}
+  {{#has_teams}}
   <table class="ws-table">
     <thead><tr><th>#</th><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr></thead>
     <tbody>
       {{#teams}}<tr><td>{{pos}}</td><td class="ws-t-name">{{name}}</td><td>{{played}}</td><td>{{won}}</td><td>{{drawn}}</td><td>{{lost}}</td><td>{{gd}}</td><td class="ws-t-pts">{{points}}</td></tr>{{/teams}}
     </tbody>
   </table>
-  {{/teams}}
+  {{/has_teams}}
 </div>""",
     "template_css": """.widget-card .widget-sports {
   padding: 1.25rem;

@@ -6,10 +6,58 @@ the skill registry (services/skill_store.py) and are fetched on demand via the
 """
 
 import json
+import logging
 from dataclasses import dataclass
+from decimal import Decimal
+from uuid import UUID
 
 from quip.providers.openrouter import ToolCallDelta
 from quip.services.sandbox import SandboxManager
+
+logger = logging.getLogger(__name__)
+
+
+async def _record_media_usage(db, user_id, chat_id: str, model: str, cost) -> None:
+    """Best-effort UsageLog persistence for media generation tool calls."""
+    if db is None or user_id is None or not model:
+        return
+    try:
+        numeric_cost = float(cost or 0)
+    except (TypeError, ValueError):
+        return
+    if numeric_cost <= 0:
+        return
+    from quip.models.usage import UsageLog
+
+    try:
+        uid = UUID(user_id) if isinstance(user_id, str) else user_id
+        cid = None
+        if chat_id:
+            try:
+                cid = UUID(str(chat_id))
+            except (ValueError, TypeError):
+                cid = None
+        db.add(
+            UsageLog(
+                user_id=uid,
+                chat_id=cid,
+                message_id=None,
+                model=model,
+                provider="openrouter",
+                prompt_tokens=0,
+                completion_tokens=0,
+                cached_tokens=0,
+                cost=Decimal(str(numeric_cost)),
+            )
+        )
+        await db.commit()
+    except Exception as exc:
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        logger.warning("Failed to record media usage log for %s: %s", model, exc)
+
 
 SANDBOX_TOOL_NAMES = {
     "sandbox_execute",
@@ -574,7 +622,7 @@ async def execute_tool_call(
             if not img_skill or not img_skill.enabled:
                 return json.dumps({"error": "image_generation skill is disabled"})
 
-            model = get_skill_setting("image_generation", "model", "") or "google/gemini-2.0-flash-exp:free"
+            model = get_skill_setting("image_generation", "model", "") or "google/gemini-2.5-flash-image-preview"
             api_key = get_setting("openrouter_api_key", "")
             result = await generate_image(
                 prompt=args.get("prompt", ""),
@@ -586,6 +634,7 @@ async def execute_tool_call(
                 db=db,
                 user_id=user_id,
             )
+            await _record_media_usage(db, user_id, chat_id, result.get("model") or model, result.get("cost"))
             if args.get("hidden"):
                 result["hidden"] = True
             return json.dumps(result)
@@ -604,6 +653,7 @@ async def execute_tool_call(
                 prompt=args.get("prompt", ""),
                 api_key=api_key,
             )
+            await _record_media_usage(db, user_id, chat_id, result.get("model", ""), result.get("cost"))
             return json.dumps(result)
 
         elif tool_name == "use_widget":
@@ -626,6 +676,8 @@ async def execute_tool_call(
                 data = args.get("data", {})
 
             data = _normalize_widget_strings(data)
+            if isinstance(data, dict) and data.get("error"):
+                return json.dumps({"error": data["error"]})
 
             return json.dumps(
                 {

@@ -38,7 +38,7 @@ async def generate_image(
         raise ValueError("No OpenRouter API key configured. Set it in Admin > Settings.")
 
     if not model:
-        model = "google/gemini-2.0-flash-exp:free"
+        model = "google/gemini-2.5-flash-image-preview"
 
     # Build multimodal content
     content: list[dict] = []
@@ -85,6 +85,13 @@ async def generate_image(
             json=body,
             headers=headers,
         )
+        if resp.status_code == 400 and "image_config" in body:
+            retry_body = {k: v for k, v in body.items() if k != "image_config"}
+            resp = await client.post(
+                f"{OPENROUTER_BASE}/chat/completions",
+                json=retry_body,
+                headers=headers,
+            )
         if resp.status_code != 200:
             try:
                 err = resp.json()

@@ -359,6 +359,10 @@
               <span class="text-[12px] text-muted">{$t('tools.generatingMusic')}</span>
             </div>
           </div>
+        {:else if exec.status === 'error' || res?.error}
+          <div class="my-2">
+            <ToolExecutionBlock execution={exec} chatId={message.chat_id} />
+          </div>
         {/if}
       {/snippet}
 
@@ -380,6 +384,10 @@
               <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
               <span class="text-[12px] text-muted">{$t('tools.generatingImage')}</span>
             </div>
+          </div>
+        {:else if exec.status === 'error' || res?.error}
+          <div class="my-2">
+            <ToolExecutionBlock execution={exec} chatId={message.chat_id} />
           </div>
         {/if}
       {/snippet}

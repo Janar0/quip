@@ -55,9 +55,9 @@ If you pass `hidden: true`, NOTHING is rendered by the tool — you are responsi
             "key": "model",
             "label": "Model",
             "type": "text",
-            "default": "google/gemini-2.0-flash-exp:free",
+            "default": "google/gemini-2.5-flash-image-preview",
             "help": "OpenRouter image model id.",
         },
     ],
-    "default_settings": {"model": "google/gemini-2.0-flash-exp:free"},
+    "default_settings": {"model": "google/gemini-2.5-flash-image-preview"},
 }

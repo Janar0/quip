@@ -6,22 +6,136 @@ import httpx
 
 from quip.core.config import get_setting
 
+_COMPASS_8 = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
-async def _fetch_weather(params: dict) -> dict:
+_WMO_CODES: dict[int, tuple[str, str]] = {
+    0: ("Clear sky", "☀️"),
+    1: ("Mainly clear", "🌤️"),
+    2: ("Partly cloudy", "⛅"),
+    3: ("Overcast", "☁️"),
+    45: ("Fog", "🌫️"),
+    48: ("Depositing rime fog", "🌫️"),
+    51: ("Light drizzle", "🌦️"),
+    53: ("Moderate drizzle", "🌦️"),
+    55: ("Dense drizzle", "🌧️"),
+    56: ("Light freezing drizzle", "🌧️"),
+    57: ("Dense freezing drizzle", "🌧️"),
+    61: ("Slight rain", "🌦️"),
+    63: ("Moderate rain", "🌧️"),
+    65: ("Heavy rain", "🌧️"),
+    66: ("Light freezing rain", "🌧️"),
+    67: ("Heavy freezing rain", "🌧️"),
+    71: ("Slight snow", "🌨️"),
+    73: ("Moderate snow", "❄️"),
+    75: ("Heavy snow", "❄️"),
+    77: ("Snow grains", "🌨️"),
+    80: ("Slight rain showers", "🌦️"),
+    81: ("Moderate rain showers", "🌧️"),
+    82: ("Violent rain showers", "⛈️"),
+    85: ("Slight snow showers", "🌨️"),
+    86: ("Heavy snow showers", "❄️"),
+    95: ("Thunderstorm", "⛈️"),
+    96: ("Thunderstorm with slight hail", "⛈️"),
+    99: ("Thunderstorm with heavy hail", "⛈️"),
+}
+
+
+def _wmo_description(code) -> tuple[str, str]:
+    try:
+        return _WMO_CODES.get(int(code), ("Unknown", "\U0001f324"))
+    except (TypeError, ValueError):
+        return ("Unknown", "\U0001f324")
+
+
+def _deg_to_compass(deg) -> str:
+    if deg is None:
+        return ""
+    try:
+        return _COMPASS_8[round(float(deg) / 45.0) % 8]
+    except (TypeError, ValueError):
+        return ""
+
+
+async def _fetch_open_meteo(lat, lon, city_fallback: str) -> dict:
+    """Fetch current weather + 5-day forecast from Open-Meteo (free, no API key)."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": (
+                    "temperature_2m,apparent_temperature,relative_humidity_2m,"
+                    "wind_speed_10m,wind_direction_10m,surface_pressure,weather_code"
+                ),
+                "daily": "temperature_2m_max,temperature_2m_min,weather_code",
+                "wind_speed_unit": "ms",
+                "forecast_days": 5,
+                "timezone": "auto",
+            },
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+
+    current = payload.get("current") or {}
+    daily = payload.get("daily") or {}
+
+    temp = current.get("temperature_2m")
+    feels_like = current.get("apparent_temperature")
+    humidity = current.get("relative_humidity_2m")
+    wind_speed = current.get("wind_speed_10m")
+    wind_dir = _deg_to_compass(current.get("wind_direction_10m"))
+    pressure_hpa = current.get("surface_pressure")
+    pressure = round(float(pressure_hpa) * 0.75006) if pressure_hpa is not None else "—"
+    condition, icon_emoji = _wmo_description(current.get("weather_code"))
+
+    times = daily.get("time") or []
+    maxes = daily.get("temperature_2m_max") or []
+    mins = daily.get("temperature_2m_min") or []
+    codes = daily.get("weather_code") or []
+
+    forecast = []
+    for idx, date_str in enumerate(times[:5]):
+        temp_max = maxes[idx] if idx < len(maxes) else None
+        temp_min = mins[idx] if idx < len(mins) else None
+        day_code = codes[idx] if idx < len(codes) else None
+        day_condition, day_emoji = _wmo_description(day_code)
+
+        day_name = ""
+        if date_str:
+            try:
+                dt = datetime.fromisoformat(str(date_str).replace("Z", "+00:00"))
+                day_name = dt.strftime("%a")
+            except Exception:
+                day_name = str(date_str)[:3]
+
+        forecast.append(
+            {
+                "day": day_name,
+                "temp_max": round(temp_max) if temp_max is not None else "—",
+                "temp_min": round(temp_min) if temp_min is not None else "—",
+                "condition": day_condition,
+                "icon_emoji": day_emoji,
+            }
+        )
+
+    return {
+        "city": city_fallback or f"{lat}, {lon}",
+        "temp": round(temp) if temp is not None else "—",
+        "feels_like": round(feels_like) if feels_like is not None else "—",
+        "humidity": humidity,
+        "wind_speed": wind_speed,
+        "wind_dir": wind_dir,
+        "pressure": pressure,
+        "condition": condition,
+        "icon_emoji": icon_emoji,
+        "forecast": forecast,
+        "has_forecast": bool(forecast),
+    }
+
+
+async def _fetch_gismeteo(lat, lon, city_fallback: str, api_key: str) -> dict:
     """Fetch current weather + forecast from Gismeteo."""
-    from quip.services.skill_store import get_skill_setting
-
-    api_key = get_skill_setting("weather", "gismeteo_api_key", "") or get_setting("gismeteo_api_key", "")
-    if not api_key:
-        return {"error": "gismeteo_api_key is not configured — ask an admin to set it in Settings → Tools."}
-
-    lat = params.get("lat") or params.get("latitude")
-    lon = params.get("lon") or params.get("longitude")
-    city_fallback = params.get("city", "")
-
-    if not lat or not lon:
-        return {"error": "lat and lon are required for the weather widget"}
-
     headers = {"X-Gismeteo-Token": api_key}
 
     async with httpx.AsyncClient(timeout=10) as client:
@@ -91,11 +205,36 @@ async def _fetch_weather(params: dict) -> dict:
         "condition": condition,
         "icon_emoji": icon_emoji,
         "forecast": forecast,
+        "has_forecast": bool(forecast),
     }
 
 
-async def _handler(params: dict) -> dict:
-    return await _fetch_weather(params)
+async def _fetch_weather(params: dict) -> dict:
+    """Fetch current weather + forecast via Open-Meteo (default) or Gismeteo (when key configured)."""
+    from quip.services.skill_store import get_skill_setting
+
+    if not isinstance(params, dict):
+        unwrapped = {}
+    elif "params" in params and isinstance(params["params"], dict):
+        unwrapped = params["params"]
+    else:
+        unwrapped = params
+
+    lat = unwrapped.get("lat") if unwrapped.get("lat") is not None else unwrapped.get("latitude")
+    lon = unwrapped.get("lon") if unwrapped.get("lon") is not None else unwrapped.get("longitude")
+    city_fallback = unwrapped.get("city", "")
+
+    if lat is None or lon is None:
+        return {"error": "lat and lon are required for the weather widget"}
+
+    api_key = get_skill_setting("weather", "gismeteo_api_key", "") or get_setting("gismeteo_api_key", "")
+    if api_key:
+        return await _fetch_gismeteo(lat, lon, city_fallback, api_key)
+    return await _fetch_open_meteo(lat, lon, city_fallback)
+
+
+async def _handler(payload: dict) -> dict:
+    return await _fetch_weather(payload)
 
 
 SKILL = {
@@ -109,7 +248,7 @@ SKILL = {
     "is_builtin": True,
     "is_internal": False,
     "handler": _handler,
-    "prompt_instructions": """Widget: weather — show current weather + forecast via Gismeteo.
+    "prompt_instructions": """Widget: weather — show current weather + forecast (Open-Meteo by default, or Gismeteo when configured).
 
 Call: use_widget(name="weather", params={"lat": 55.75, "lon": 37.62, "city": "Moscow"})
 - lat/lon: geographic coordinates (required). Use known values or search for them first.
@@ -137,9 +276,9 @@ After the widget, briefly summarize the weather in 1-2 sentences.""",
         ],
     },
     "api_config": {
-        "url": "https://api.gismeteo.net/v3/weather/current/",
+        "url": "https://api.open-meteo.com/v1/forecast",
         "method": "GET",
-        "_note": "Special handling in widget_api.py _fetch_weather() — uses lat/lon + X-Gismeteo-Token",
+        "_note": "Handled by weather._handler() — uses Open-Meteo by default, Gismeteo when gismeteo_api_key is configured.",
     },
     "template_html": """<div class="widget-weather">
   <div class="ww-header">
@@ -156,7 +295,7 @@ After the widget, briefly summarize the weather in 1-2 sentences.""",
       <div class="ww-detail-row"><span class="ww-label">Pressure</span> <span class="ww-val">{{pressure}} mmHg</span></div>
     </div>
   </div>
-  {{#forecast}}
+  {{#has_forecast}}
   <div class="ww-forecast">
     {{#forecast}}
     <div class="ww-day">
@@ -167,7 +306,7 @@ After the widget, briefly summarize the weather in 1-2 sentences.""",
     </div>
     {{/forecast}}
   </div>
-  {{/forecast}}
+  {{/has_forecast}}
 </div>""",
     "template_css": """.widget-card .widget-weather {
   padding: 1.5rem;
@@ -255,7 +394,7 @@ After the widget, briefly summarize the weather in 1-2 sentences.""",
             "label": "Gismeteo API key",
             "type": "password",
             "default": "",
-            "help": "Required. Get one at https://gismeteo.ru/api/.",
+            "help": "Optional. Leave empty to use Open-Meteo (free, no key required). Get a Gismeteo key at https://gismeteo.ru/api/.",
         },
     ],
     "default_settings": {"gismeteo_api_key": ""},

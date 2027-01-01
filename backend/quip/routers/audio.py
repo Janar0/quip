@@ -6,7 +6,7 @@ No auth required: filenames are UUIDv4, equivalent in security to signed URLs.
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse
 
 GENERATED_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "generated"
 
@@ -22,14 +22,13 @@ async def get_generated_audio(filename: str):
         raise HTTPException(status_code=400, detail="Invalid filename")
 
     file_path = GENERATED_DIR / filename
-    if not file_path.exists():
+    if not file_path.is_file():
         raise HTTPException(status_code=404, detail="Audio not found")
 
-    data = file_path.read_bytes()
     mime = _MIME.get(file_path.suffix.lower().lstrip("."), "audio/wav")
 
-    return Response(
-        content=data,
+    return FileResponse(
+        file_path,
         media_type=mime,
         headers={"Cache-Control": "private, max-age=86400"},
     )
