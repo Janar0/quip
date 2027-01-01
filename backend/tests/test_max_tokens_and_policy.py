@@ -315,3 +315,111 @@ async def test_research_stream_loop_passes_resolved_max_tokens(monkeypatch):
         await _stream_loop._stream(FakeSession(), [{"role": "user", "content": "q"}], [])
 
     assert captured["max_tokens"] == 32768
+
+
+@pytest.mark.asyncio
+async def test_prepare_prompt_truncates_before_final_max_tokens_so_long_chat_keeps_budget(monkeypatch):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from quip.services.completion.preparation import prepare_prompt
+
+    set_setting("openrouter_api_key", "test-key")
+    set_setting("model_whitelist", "")
+    set_setting("search_enabled", "false")
+    set_setting("tool_gating_enabled", "false")
+    monkeypatch.setitem(
+        models_router._cache,
+        "openrouter",
+        (
+            time.time(),
+            [
+                {
+                    "id": "openai/gpt-128k",
+                    "name": "GPT 128k",
+                    "context_length": 128000,
+                    "max_completion_tokens": 65536,
+                    "supports_tools": True,
+                }
+            ],
+        ),
+    )
+
+    # 135k tokens pre-truncation (three 45k-token old turns + latest short user turn)
+    chain = [
+        SimpleNamespace(role="user", content="a" * 180000, meta=None, tool_calls=None),
+        SimpleNamespace(role="assistant", content="b" * 180000, meta=None, tool_calls=None),
+        SimpleNamespace(role="user", content="c" * 180000, meta=None, tool_calls=None),
+        SimpleNamespace(role="user", content="latest question", meta=None, tool_calls=None),
+    ]
+    user = SimpleNamespace(id=uuid4(), name="Test", email="t@example.com")
+    chat = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
+    workspace = SimpleNamespace(instructions="")
+    fake_request = SimpleNamespace(headers={})
+
+    with (
+        patch("quip.services.completion.preparation.PromptBuilder.resolve_runtime_context", return_value=("en", "")),
+        patch("quip.services.completion.preparation.PromptBuilder.build", return_value="sys"),
+        patch(
+            "quip.services.completion.preparation.PromptBuilder.inject_rag", new_callable=AsyncMock, return_value="sys"
+        ),
+    ):
+        prepared = await prepare_prompt(
+            chain=chain,
+            file_path_map={},
+            model="openai/gpt-128k",
+            search_mode=False,
+            query="latest question",
+            request=fake_request,
+            user=user,
+            chat=chat,
+            workspace=workspace,
+            db=AsyncMock(),
+        )
+
+    assert prepared.max_tokens == 32768
+    total_tokens = sum(_estimate_message_tokens(m) for m in prepared.history)
+    assert total_tokens <= 128000 - 32768
+    assert prepared.history[0]["role"] == "system"
+    assert prepared.history[-1]["content"] == "latest question"
+
+
+@pytest.mark.asyncio
+async def test_research_stream_loop_respects_prompt_headroom_on_small_context_model(monkeypatch):
+    monkeypatch.setitem(
+        models_router._cache,
+        "openrouter",
+        (
+            time.time(),
+            [
+                {
+                    "id": "openai/small-16k",
+                    "name": "Small 16k",
+                    "context_length": 16384,
+                    "max_completion_tokens": 0,
+                    "supports_tools": True,
+                }
+            ],
+        ),
+    )
+
+    class FakeSession:
+        is_ollama = False
+        model = "openai/small-16k"
+        api_key = "test-key"
+        ollama_url = ""
+
+        def ensure_can_start_call(self):
+            pass
+
+    captured = {}
+
+    def fake_stream_completion(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    prompt_messages = [{"role": "user", "content": "x" * 24000}]  # 6000 estimated tokens
+    with patch("quip.services.research._stream_loop.openrouter.stream_completion", new=fake_stream_completion):
+        await _stream_loop._stream(FakeSession(), prompt_messages, [])
+
+    assert captured["max_tokens"] == 16384 - 6000

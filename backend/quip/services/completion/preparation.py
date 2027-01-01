@@ -374,10 +374,12 @@ async def prepare_prompt(
         )
     if system_prompt:
         history.insert(0, {"role": "system", "content": system_prompt})
-    estimated_prompt_tokens = sum(_estimate_message_tokens(m) for m in history)
+    desired_max_tokens = resolve_max_tokens(max_tokens, model_info, 0)
+    truncated = _truncate_history(history, model_info, max_output_tokens=desired_max_tokens)
+    estimated_prompt_tokens = sum(_estimate_message_tokens(m) for m in truncated)
     effective_max_tokens = resolve_max_tokens(max_tokens, model_info, estimated_prompt_tokens)
     return PreparedPrompt(
-        _truncate_history(history, model_info, max_output_tokens=effective_max_tokens),
+        truncated,
         effective_model,
         model_info,
         api_key,
