@@ -695,3 +695,14 @@ async def test_get_document_image_injects_multimodal_not_base64_tool_text(db_ses
     assert ollama_mm_msg["role"] == "user"
     assert isinstance(ollama_mm_msg["content"], str)
     assert ollama_mm_msg["images"] == [base64.b64encode(png_bytes).decode("ascii")]
+
+
+@pytest.mark.asyncio
+async def test_admin_settings_defaults_tool_gating_false(client, auth_headers):
+    from quip.routers.admin import SettingsResponse
+
+    assert SettingsResponse(openrouter_api_key_set=False).tool_gating_enabled is False
+
+    res = await client.get("/api/admin/settings", headers=auth_headers)
+    assert res.status_code == 200
+    assert res.json()["tool_gating_enabled"] is False

@@ -319,6 +319,7 @@ async def test_tracked_generate_persists_partial_content_before_marking_cancelle
         search_mode=False,
         locale="en",
         model_info={},
+        max_tokens=16384,
     )
     chat = SimpleNamespace(id=uuid4())
     user = SimpleNamespace(id=uuid4())

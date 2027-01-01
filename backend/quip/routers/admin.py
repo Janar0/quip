@@ -111,7 +111,7 @@ class SettingsResponse(BaseModel):
     ocr_provider: str = "auto"
     ocr_tesseract_langs: str = "eng+rus"
     archive_max_mb: int = 150
-    tool_gating_enabled: bool = True
+    tool_gating_enabled: bool = False
     telegram_bot_token_set: bool = False
     telegram_allowed_user_ids: str = ""
     telegram_model: str | None = None
@@ -156,7 +156,7 @@ async def get_settings(user: User = Depends(get_admin_user)):
         ocr_provider=get_setting("ocr_provider", "auto"),
         ocr_tesseract_langs=get_setting("ocr_tesseract_langs", "eng+rus"),
         archive_max_mb=int(get_setting("archive_max_mb", "150")),
-        tool_gating_enabled=get_bool_setting("tool_gating_enabled", True),
+        tool_gating_enabled=get_bool_setting("tool_gating_enabled", False),
         telegram_bot_token_set=bool(get_setting("telegram_bot_token")),
         telegram_allowed_user_ids=get_setting("telegram_allowed_user_ids", ""),
         telegram_model=get_setting("telegram_model") or None,
