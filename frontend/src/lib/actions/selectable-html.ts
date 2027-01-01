@@ -20,6 +20,9 @@ export function selectableHtml(node: HTMLElement, initialHtml: string) {
     if (pending === rendered || hasSelectionWithin(node)) return;
     node.innerHTML = pending;
     rendered = pending;
+    for (const button of node.querySelectorAll<HTMLButtonElement>('[data-copy-code]')) {
+      if (!resetTimers.has(button)) button.textContent = get(t)('code.copy');
+    }
   }
   async function handleClick(event: MouseEvent) {
     const target = event.target as Element | null;

@@ -13,4 +13,19 @@ describe('sanitizeFilename()', () => {
   it('preserves dashes, underscores, and dots in ASCII filenames', () => {
     expect(sanitizeFilename('my-chart_v2.final')).toBe('my-chart_v2.final');
   });
+
+  it('guards null/undefined and falls back for empty or dot-only stems', () => {
+    expect(sanitizeFilename(null)).toBe('artifact');
+    expect(sanitizeFilename(undefined)).toBe('artifact');
+    expect(sanitizeFilename('')).toBe('artifact');
+    expect(sanitizeFilename('.')).toBe('artifact');
+    expect(sanitizeFilename('..')).toBe('artifact');
+    expect(sanitizeFilename('...')).toBe('artifact');
+    expect(sanitizeFilename(null, 'custom')).toBe('custom');
+  });
+
+  it('strips leading and trailing dots and underscores', () => {
+    expect(sanitizeFilename('..secret..')).toBe('secret');
+    expect(sanitizeFilename('._.report._.')).toBe('report');
+  });
 });

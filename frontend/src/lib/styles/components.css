@@ -268,37 +268,6 @@ a.preset-outlined:hover {
   background: var(--quip-hover);
 }
 
-/* Legacy pill / picker wrappers kept opaque until Task 3 migrates ModelSelector */
-.quip-model-pill,
-.quip-model-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px 6px 12px;
-  border-radius: 10px;
-  white-space: nowrap;
-  background: var(--quip-bg-raised);
-  border: 1px solid var(--quip-border-strong);
-  color: var(--quip-text);
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: background-color var(--quip-d-1) ease, border-color var(--quip-d-1) ease;
-}
-.quip-model-pill:hover,
-.quip-model-picker:hover {
-  background: var(--quip-bg-elevated);
-}
-.quip-model-pill .provider,
-.quip-model-pill .sub,
-.quip-model-picker .provider,
-.quip-model-picker .sub {
-  color: var(--quip-text-muted);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 11px;
-}
-.quip-model-pill .sep,
-.quip-model-picker .sep { color: var(--quip-border-strong); }
-
 /* Provider brand logo inside model trigger / menu.
    SVG is monochrome black from lobe-icons static assets. Invert in dark theme
    so it reads as light on dark; leave as-is on light theme. */
@@ -372,17 +341,6 @@ a.preset-outlined:hover {
 @media (prefers-reduced-motion: reduce) {
   .quip-model-menu[popover] {
     transition-duration: 0.1s;
-  }
-}
-@supports (position-area: block-start) and (anchor-name: --a) {
-  .quip-model-menu[popover] {
-    inset: auto;
-    margin: 0;
-    margin-block: 8px;
-    position-area: block-start span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-    width: min(320px, calc(100vw - 16px));
-    max-height: min(420px, calc(100dvh - 24px));
   }
 }
 .quip-model-menu .group-lbl {
@@ -639,6 +597,23 @@ input::placeholder, textarea::placeholder { color: var(--quip-text-muted); opaci
   .group .opacity-0 { opacity: 1; }
 }
 .group:focus-within .opacity-0 { opacity: 1; }
+
+/* ── Sidebar chat row action fade (matches resting / hover / active bg) ── */
+.quip-chat-row {
+  --quip-row-bg: var(--quip-sidebar-bg);
+}
+@media (hover: hover) {
+  .quip-chat-row:hover {
+    --quip-row-bg: var(--quip-bg-raised);
+  }
+}
+.quip-chat-row.is-active,
+.quip-chat-row.is-active:hover {
+  --quip-row-bg: var(--quip-bg-elevated);
+}
+.quip-chat-row-actions {
+  background: linear-gradient(to right, transparent, var(--quip-row-bg) 20%);
+}
 
 /* ── Quiet inline activity disclosures (tools, search, reasoning) ──── */
 .quip-activity-quiet {

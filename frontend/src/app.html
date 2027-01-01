@@ -34,14 +34,48 @@
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<style>
+			#splash {
+				position: fixed;
+				inset: 0;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				background: var(--quip-splash-bg, var(--quip-bg, #0f1012));
+				z-index: 9999;
+			}
+			.quip-splash-inner { text-align: center; }
+			.quip-splash-spinner {
+				width: 48px;
+				height: 48px;
+				border: 3px solid #2e313a;
+				border-top-color: #f3f3f5;
+				border-radius: 50%;
+				animation: spin 0.8s linear infinite;
+				margin: 0 auto;
+			}
+			.quip-splash-label {
+				color: #858996;
+				margin-top: 16px;
+				font-family: 'Inter', system-ui;
+				font-size: 14px;
+			}
+			[data-theme='quip-light'] .quip-splash-spinner {
+				border-color: #d1d5de;
+				border-top-color: #14151a;
+			}
+			[data-theme='quip-light'] .quip-splash-label {
+				color: #606472;
+			}
+			@keyframes spin { to { transform: rotate(360deg); } }
+		</style>
 		<!-- Splash screen — background is injected inline by the theme script above -->
-		<div id="splash" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--quip-splash-bg, var(--quip-bg, #0f1012));z-index:9999">
-			<div style="text-align:center">
-				<div style="width:48px;height:48px;border:3px solid #2e313a;border-top-color:#f3f3f5;border-radius:50%;animation:spin 0.8s linear infinite;margin:0 auto"></div>
-				<p style="color:#858996;margin-top:16px;font-family:'Inter',system-ui;font-size:14px">Loading...</p>
+		<div id="splash">
+			<div class="quip-splash-inner">
+				<div class="quip-splash-spinner"></div>
+				<p class="quip-splash-label">Loading...</p>
 			</div>
 		</div>
-		<style>@keyframes spin{to{transform:rotate(360deg)}}</style>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

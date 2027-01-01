@@ -1,9 +1,9 @@
 /** Sanitize an artifact title into a safe download filename stem (preserving Unicode). */
-export function sanitizeFilename(title: string, fallback = 'artifact'): string {
-  const sanitized = title
+export function sanitizeFilename(title: string | null | undefined, fallback = 'artifact'): string {
+  const sanitized = String(title ?? '')
     .trim()
     .replace(/[^\p{L}\p{N}_.-]+/gu, '_')
-    .replace(/^_+|_+$/g, '');
+    .replace(/^[._]+|[._]+$/g, '');
   return sanitized || fallback;
 }
 

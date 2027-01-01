@@ -74,12 +74,38 @@ describe('Variant C tonal design system', () => {
     expect(componentsCss).toContain('.quip-activity-quiet');
   });
 
-  it('keeps app.html splash and theme.ts theme-color synchronized with Variant C backgrounds', () => {
+  it('removes legacy model pill/picker, anchor clipping, and matches sidebar row action fade', () => {
+    const componentsCss = read('src/lib/styles/components.css');
+    expect(componentsCss).not.toMatch(/\.quip-model-pill|\.quip-model-picker|position-area:/);
+    expect(componentsCss).toContain('.quip-chat-row');
+    expect(componentsCss).toContain('.quip-chat-row-actions');
+    expect(componentsCss).toContain('var(--quip-row-bg)');
+  });
+
+  it('keeps app.html splash and theme.ts theme-color synchronized with Variant C backgrounds and >= 4.5:1 contrast', () => {
     const appHtml = read('src/app.html');
     const themeTs = read('src/lib/stores/theme.ts');
     expect(appHtml).toContain('#0f1012');
     expect(appHtml).toContain('#f8f8fa');
     expect(themeTs).toContain('#0f1012');
     expect(themeTs).toContain('#f8f8fa');
+
+    const lightSpinner = appHtml.match(/\[data-theme='quip-light'\]\s+\.quip-splash-spinner\s*\{([^}]+)\}/)?.[1] ?? '';
+    const lightLabel = appHtml.match(/\[data-theme='quip-light'\]\s+\.quip-splash-label\s*\{([^}]+)\}/)?.[1] ?? '';
+    const lightArc = lightSpinner.match(/border-top-color:\s*(#[0-9a-f]{6})/i)?.[1];
+    const lightText = lightLabel.match(/color:\s*(#[0-9a-f]{6})/i)?.[1];
+    expect(lightArc).toBeTruthy();
+    expect(lightText).toBeTruthy();
+    expect(contrast(lightArc!, '#f8f8fa')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(lightText!, '#f8f8fa')).toBeGreaterThanOrEqual(4.5);
+
+    const darkSpinner = appHtml.match(/(?<!\]\s)\.quip-splash-spinner\s*\{([^}]+)\}/)?.[1] ?? '';
+    const darkLabel = appHtml.match(/(?<!\]\s)\.quip-splash-label\s*\{([^}]+)\}/)?.[1] ?? '';
+    const darkArc = darkSpinner.match(/border-top-color:\s*(#[0-9a-f]{6})/i)?.[1];
+    const darkText = darkLabel.match(/color:\s*(#[0-9a-f]{6})/i)?.[1];
+    expect(darkArc).toBeTruthy();
+    expect(darkText).toBeTruthy();
+    expect(contrast(darkArc!, '#0f1012')).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(darkText!, '#0f1012')).toBeGreaterThanOrEqual(4.5);
   });
 });

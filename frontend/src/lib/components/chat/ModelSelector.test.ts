@@ -95,6 +95,26 @@ describe('ModelSelector', () => {
     expect(menu.getAttribute('style')).toContain('max-height: 254px');
   });
 
+  it('clamps the menu inside a 375px mobile viewport when trigger sits near the right edge', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 812 });
+    render(ModelSelector);
+    const trigger = screen.getByRole('button', { name: /GPT-4o/i });
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+      x: 240, y: 740, width: 71, height: 30, top: 740, right: 311, bottom: 770, left: 240,
+      toJSON: () => ({}),
+    } as DOMRect);
+    await fireEvent.click(trigger);
+
+    const menu = screen.getByRole('dialog', { name: 'models.search' });
+    expect(trigger.getAttribute('style') ?? '').not.toContain('anchor-name');
+    expect(menu.getAttribute('style') ?? '').not.toContain('position-anchor');
+    expect(menu.getAttribute('style')).toContain('top: 312px');
+    expect(menu.getAttribute('style')).toContain('left: 47px');
+    expect(menu.getAttribute('style')).toContain('width: 320px');
+    expect(menu.getAttribute('style')).toContain('max-height: 420px');
+  });
+
   it('updates the default-model indicator reactively inside the menu without switching models', async () => {
     render(ModelSelector);
 

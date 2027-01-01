@@ -40,6 +40,7 @@ it('resets code copy button after 2s, extends timer on rapid re-click, and clean
     '<div class="code-block"><button type="button" data-copy-code>Copy</button><pre><code>const x = 1;</code></pre></div>',
   );
   const button = node.querySelector<HTMLButtonElement>('[data-copy-code]')!;
+  expect(button.textContent).toBe('code.copy');
 
   button.click();
   await vi.advanceTimersByTimeAsync(0);

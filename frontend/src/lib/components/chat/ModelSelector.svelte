@@ -1,7 +1,3 @@
-<script module lang="ts">
-  let nextAnchorId = 0;
-</script>
-
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
@@ -10,13 +6,7 @@
   import { fly } from 'svelte/transition';
   import { D2 } from '$lib/motion';
 
-  const anchorName = `--quip-model-anchor-${++nextAnchorId}`;
   const supportsPopover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype;
-  const supportsAnchor =
-    supportsPopover &&
-    typeof CSS !== 'undefined' &&
-    !!CSS.supports?.('position-area', 'block-start') &&
-    !!CSS.supports?.('anchor-name', '--a');
 
   let { variant = 'composer' }: { variant?: 'composer' | 'pill' | 'picker' } = $props();
 
@@ -169,7 +159,7 @@
   function handlePopoverToggle(event: Event) {
     const newState = (event as ToggleEvent).newState;
     open = newState === 'open';
-    if (open && !supportsAnchor) placeMenu();
+    if (open) placeMenu();
   }
 
   function toggleMenu() {
@@ -178,7 +168,7 @@
         menuEl.hidePopover();
       } else {
         searchQuery = '';
-        if (!supportsAnchor) placeMenu();
+        placeMenu();
         menuEl.showPopover();
       }
       return;
@@ -203,7 +193,7 @@
   });
 
   $effect(() => {
-    if (!open || supportsAnchor) return;
+    if (!open) return;
     placeMenu();
     function onDocClick(e: MouseEvent) {
       const t = e.target as Node;
@@ -311,7 +301,6 @@
         class="quip-model-trigger"
         data-variant={variant}
         bind:this={triggerEl}
-        style={supportsAnchor ? `anchor-name: ${anchorName};` : undefined}
         onclick={toggleMenu}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -342,7 +331,7 @@
       class="quip-model-menu"
       popover="auto"
       bind:this={menuEl}
-      style={supportsAnchor ? `position-anchor: ${anchorName};` : menuStyle}
+      style={menuStyle}
       role="dialog"
       aria-label={$t('models.search')}
       ontoggle={handlePopoverToggle}

@@ -365,7 +365,7 @@
                 <a
                   href="/chat/{chat.id}"
                   aria-current={isActive ? 'page' : undefined}
-                  class="group relative flex items-center px-3 py-2 rounded-lg text-sm transition-colors {isActive ? 'bg-elevated text-foreground font-medium' : 'text-muted hover:bg-panel hover:text-foreground'}"
+                  class="quip-chat-row {isActive ? 'is-active bg-elevated text-foreground font-medium' : 'text-muted hover:bg-panel hover:text-foreground'} group relative flex items-center px-3 py-2 rounded-lg text-sm transition-colors"
                   ondblclick={(e) => { e.preventDefault(); startRename(chat.id, chat.title); }}
                 >
                   <span class="truncate w-full group-hover:pr-[72px] transition-all flex items-center gap-1.5" style="transition-duration: var(--quip-d-1)">
@@ -377,7 +377,7 @@
                     {/if}
                     <span class="truncate">{chat.title}</span>
                   </span>
-                  <span class="absolute right-0 inset-y-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity px-1 rounded-r-lg" style="background: linear-gradient(to right, transparent, {isActive ? 'var(--quip-bg-elevated)' : 'var(--quip-sidebar-bg)'} 20%)">
+                  <span class="quip-chat-row-actions absolute right-0 inset-y-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity px-1 rounded-r-lg">
                     <button
                       class="p-1 rounded hover:bg-elevated text-muted hover:text-foreground"
                       onclick={(e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); togglePinChat(chat); }}
