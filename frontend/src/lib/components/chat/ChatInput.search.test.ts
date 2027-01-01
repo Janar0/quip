@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatInput from './ChatInput.svelte';
-import { activeChat, chatList, isStreaming, messages, researchEnabled, searchEnabled, selectedModel, setActiveChatId } from '$lib/stores/chat';
+import { activeChat, chatList, isStreaming, messages, researchEnabled, searchEnabled, selectedModel, setActiveChatId, voiceEnabled } from '$lib/stores/chat';
 import { fetchFeatures, streamChat } from '$lib/api/chats';
 import type { UploadedFile } from '$lib/api/files';
 
@@ -160,5 +160,26 @@ describe('ChatInput unified composer', () => {
 
     expect(textbox.value).toBe('Next prompt');
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('uses a single-row auto-focused textarea and omits the voice call button', async () => {
+    voiceEnabled.set(true);
+    const onSend = vi.fn();
+    render(ChatInput, { props: { chatId: 'chat-1', onSend, variant: 'chat' } });
+
+    const textbox = screen.getByRole('textbox') as HTMLTextAreaElement;
+    expect(textbox.getAttribute('rows')).toBe('1');
+    expect(screen.queryByRole('button', { name: 'voice.open' })).toBeNull();
+
+    // Auto-focuses on mount
+    await waitFor(() => expect(document.activeElement).toBe(textbox));
+
+    // Clicking away and pressing a letter re-focuses the composer automatically
+    textbox.blur();
+    expect(document.activeElement).not.toBe(textbox);
+    await fireEvent.keyDown(window, { key: 'h' });
+    expect(document.activeElement).toBe(textbox);
+
+    voiceEnabled.set(false);
   });
 });

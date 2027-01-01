@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { isAuthenticated, currentUser, authLoading } from '$lib/stores/auth';
-  import { chatList } from '$lib/stores/chat';
+  import { activeChat, chatList } from '$lib/stores/chat';
   import { showSidebar, toggleSidebar } from '$lib/stores/ui';
   import { t } from 'svelte-i18n';
   import { toast } from 'svelte-sonner';
@@ -132,7 +132,7 @@
     try {
       await deleteChat(deletedId);
       toast.success($t('toast.chatDeleted'));
-      if (page.url.pathname === `/chat/${deletedId}`) {
+      if (page.url.pathname === `/chat/${deletedId}` || $activeChat?.id === deletedId) {
         enterNewChatView();
         await goto('/chat');
       }
@@ -361,7 +361,7 @@
                   />
                 </div>
               {:else}
-                {@const isActive = page.url.pathname === `/chat/${chat.id}`}
+                {@const isActive = page.url.pathname === `/chat/${chat.id}` || (page.url.pathname === '/chat' && $activeChat?.id === chat.id)}
                 <a
                   href="/chat/{chat.id}"
                   aria-current={isActive ? 'page' : undefined}

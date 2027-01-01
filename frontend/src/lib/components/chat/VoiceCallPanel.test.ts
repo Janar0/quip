@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { get } from 'svelte/store';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import VoiceCallPanel from './VoiceCallPanel.svelte';
 import ChatInput from './ChatInput.svelte';
@@ -15,8 +16,8 @@ afterEach(() => {
 });
 
 describe('VoiceCallPanel', () => {
-  it('hides the voice button when voiceEnabled is false', () => {
-    voiceEnabled.set(false);
+  it('omits the voice call button from ChatInput even when voiceEnabled is true', () => {
+    voiceEnabled.set(true);
     render(ChatInput, {
       props: { chatId: 'chat-1', onSend: vi.fn(), variant: 'chat' },
     });
@@ -34,28 +35,7 @@ describe('VoiceCallPanel', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await fetchFeatures();
-    render(ChatInput, {
-      props: { chatId: 'chat-1', onSend: vi.fn(), variant: 'chat' },
-    });
-
-    expect(screen.getByRole('button', { name: 'voice.open' })).toBeTruthy();
-  });
-
-  it('opens the voice panel from an existing chat without requesting media permission', async () => {
-    voiceEnabled.set(true);
-    const getUserMedia = vi.fn();
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia },
-    });
-    render(ChatInput, {
-      props: { chatId: 'chat-1', onSend: vi.fn(), variant: 'chat' },
-    });
-
-    await fireEvent.click(screen.getByRole('button', { name: 'voice.open' }));
-
-    expect(screen.getByRole('region', { name: 'voice.panelTitle' })).toBeTruthy();
-    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(get(voiceEnabled)).toBe(true);
   });
 
   it('does not request microphone or camera before the explicit call action', async () => {

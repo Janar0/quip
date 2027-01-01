@@ -93,24 +93,36 @@
   }
 </script>
 
-<div class="relative px-3 pb-2" bind:this={rootEl}>
+<div class="relative px-3 pb-1.5" bind:this={rootEl}>
   <button
     type="button"
-    class="quip-theme-hover w-full flex items-center gap-2.5 rounded-[11px] px-3 py-2.5 text-left transition-colors"
-    style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border-strong)"
+    class="quip-workspace-trigger group"
     bind:this={triggerEl}
     aria-haspopup="dialog"
     aria-expanded={open}
     onclick={toggleMenu}
   >
-    <span class="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-semibold" style="background: var(--quip-hover); color: var(--quip-text-dim)">
+    <span class="quip-workspace-avatar" aria-hidden="true">
       {($selectedWorkspace?.name ?? 'W').slice(0, 1).toUpperCase()}
     </span>
-    <span class="min-w-0 flex-1">
-      <span class="block text-[10px] uppercase tracking-[0.14em]" style="color: var(--quip-text-muted)">{$t('workspace.label')}</span>
-      <span class="block truncate text-[13px] font-medium" style="color: var(--quip-text)">{$selectedWorkspace?.name ?? $t('common.loading')}</span>
+    <span class="min-w-0 flex-1 flex items-center gap-1.5">
+      <span class="sr-only">{$t('workspace.label')}</span>
+      <span class="truncate text-[13.5px] font-medium" style="color: var(--quip-text)">{$selectedWorkspace?.name ?? $t('common.loading')}</span>
     </span>
-    <svg class="w-3.5 h-3.5 transition-transform {open ? 'rotate-180' : ''}" style="color: var(--quip-text-muted)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+    <svg
+      class="w-3.5 h-3.5 shrink-0 opacity-55 group-hover:opacity-90 transition-opacity"
+      style="color: var(--quip-text-dim)"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m7 15 5 5 5-5" />
+      <path d="m7 9 5-5 5 5" />
+    </svg>
   </button>
 
   {#if open}
@@ -122,38 +134,61 @@
       aria-label={$t('workspace.label')}
       use:portal
     >
+      <div class="px-2.5 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em]" style="color: var(--quip-text-muted)">
+        {$t('workspace.label')}
+      </div>
       {#each $workspaces as workspace (workspace.id)}
+        {@const isSelected = workspace.id === $selectedWorkspace?.id}
         <button
           type="button"
-          class="quip-theme-hover w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm {workspace.id === $selectedWorkspace?.id ? 'quip-theme-selected' : ''}"
+          class="quip-theme-hover w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors {isSelected ? 'quip-theme-selected font-medium' : ''}"
           onclick={() => choose(workspace.id)}
         >
-          <span class="truncate flex-1">{workspace.name}</span>
-          {#if workspace.is_personal}<span class="text-[9px] uppercase" style="color: var(--quip-text-muted)">{$t('workspace.personal')}</span>{/if}
-          {#if workspace.id === $selectedWorkspace?.id}<span class="text-xs" style="color: var(--quip-success)">●</span>{/if}
+          <span class="quip-workspace-avatar quip-workspace-avatar-sm" aria-hidden="true">
+            {workspace.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span class="truncate flex-1" style="color: var(--quip-text)">{workspace.name}</span>
+          {#if workspace.is_personal}
+            <span
+              class="text-[10px] px-1.5 py-0.5 rounded-md shrink-0"
+              style="color: var(--quip-text-muted); background: var(--quip-hover)"
+            >{$t('workspace.personal')}</span>
+          {/if}
+          {#if isSelected}
+            <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--quip-text)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+          {/if}
         </button>
       {/each}
 
-      <div class="mt-1 pt-1 border-t" style="border-color: var(--quip-border)">
+      <div class="mt-1.5 pt-1.5 border-t" style="border-color: var(--quip-border)">
         {#if creating}
-          <form class="flex gap-1 p-1" onsubmit={(event) => { event.preventDefault(); create(); }}>
+          <form class="flex gap-1.5 p-1" onsubmit={(event) => { event.preventDefault(); create(); }}>
             <input
-              class="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-xs bg-transparent"
-              style="border: 1px solid var(--quip-border-strong)"
+              class="min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs bg-transparent focus:outline-none"
+              style="border: 1px solid var(--quip-border-strong); color: var(--quip-text)"
               bind:value={name}
               placeholder={$t('workspace.namePlaceholder')}
               aria-label={$t('workspace.name')}
               maxlength="255"
             />
-            <button class="quip-theme-hover px-2 text-xs rounded-lg" disabled={saving}>{saving ? '…' : '↵'}</button>
+            <button
+              class="quip-theme-hover px-2.5 text-xs rounded-lg font-medium"
+              style="border: 1px solid var(--quip-border); color: var(--quip-text)"
+              disabled={saving}
+            >{saving ? '…' : '↵'}</button>
           </form>
         {:else}
           <button
             type="button"
-            class="quip-theme-hover w-full px-2.5 py-2 rounded-lg text-left text-xs"
+            class="quip-theme-hover w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition-colors"
             style="color: var(--quip-text-dim)"
             onclick={() => (creating = true)}
-          >+ {$t('workspace.new')}</button>
+          >
+            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>{$t('workspace.new')}</span>
+          </button>
         {/if}
       </div>
     </div>

@@ -132,10 +132,10 @@
         </button>
       </div>
     {/if}
-    {#each visibleThread as message, i (message.id)}
+    {#each visibleThread as message, i (message.clientKey ?? message.id)}
       <!--suppress svelte-garden/derived-var-used-in-key: branchDepth is stable per message id -->
       {@const depthHue = message.branchDepth > 0 ? [30, 345, 260, 150][(message.branchDepth - 1) % 4] : 0}
-      {@const isLiveEntry = message.id === 'temp-user' || message.id === 'streaming'}
+      {@const isLiveEntry = Boolean(message.clientKey) || message.id === 'temp-user' || message.id === 'streaming'}
       <div class="{i < visibleThread.length - 6 ? 'quip-message-deferred' : ''} {isLiveEntry ? 'quip-msg-enter' : ''}">
         <div
           class="{message.branchDepth > 0 ? 'border-l-2' : ''}"

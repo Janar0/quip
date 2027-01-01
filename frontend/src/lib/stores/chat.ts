@@ -118,6 +118,8 @@ export type ContentBlock =
 export interface MessageInfo {
   /** Transient generation error, displayed alongside any partial answer. */
   error?: string;
+  /** Stable client-side key so optimistic messages don't remount when server UUIDs arrive. */
+  clientKey?: string;
   id: string;
   chat_id: string;
   parent_id?: string | null;
@@ -150,6 +152,7 @@ export const selectedModel = writable<string>(_storedModel ?? '');
 export const defaultModel = writable<string>(_storedModel ?? '');
 export const abortController = writable<AbortController | null>(null);
 export const activeChatId = writable<string | null>(null);
+export const newChatSignal = writable<number>(0);
 
 export const NEW_CHAT_STREAM_KEY = '__new_chat__';
 

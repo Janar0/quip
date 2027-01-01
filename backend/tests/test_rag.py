@@ -616,15 +616,86 @@ async def test_retrieve_context_non_workspace_chat_does_not_leak_workspace_files
     assert [r["content"] for r in results] == ["Chat-specific note"]
 
 
+@pytest.mark.asyncio
+async def test_workspace_files_below_relevance_threshold_do_not_leak_into_unrelated_chat(db_session):
+    """Unrelated workspace-level files (chat_id=None) must be filtered out when similarity is low."""
+    from quip.models.workspace import Workspace
+
+    set_setting("rag_cross_chat", "false")
+    user = User(email="wsleak@test.dev", username="wsleak", name="WS Leak", role="user")
+    db_session.add(user)
+    await db_session.flush()
+
+    ws = Workspace(owner_id=user.id, name="Personal", is_personal=True)
+    db_session.add(ws)
+    await db_session.flush()
+
+    chat = Chat(user_id=user.id, workspace_id=ws.id, title="Fresh chat")
+    db_session.add(chat)
+    await db_session.flush()
+
+    ws_file = File(
+        user_id=user.id,
+        workspace_id=ws.id,
+        chat_id=None,
+        filename="dump_resume.tcl",
+        content_type="text/plain",
+        size=120,
+        file_type="document",
+        storage_path="ws/dump_resume.tcl",
+        embedding_status="completed",
+    )
+    db_session.add(ws_file)
+    await db_session.flush()
+
+    db_session.add(
+        DocumentChunk(
+            file_id=ws_file.id,
+            chat_id=None,
+            chunk_index=0,
+            content="openocd dump_resume.tcl 0x00008690 firmware_real.bin",
+            embedding=[0.1, 0.995],
+            token_count=10,
+        )
+    )
+    await db_session.commit()
+
+    # Unrelated prompt ("make a pretty artifact"): cosine ~ 0.10 < 0.45 -> must NOT be injected!
+    with patch("quip.services.rag.get_embeddings", new_callable=AsyncMock, return_value=[[1.0, 0.0]]):
+        unrelated = await retrieve_context(
+            "сделай красивый артефакт",
+            chat_id=chat.id,
+            user_id=user.id,
+            db=db_session,
+            top_k=5,
+            workspace_id=ws.id,
+        )
+    assert unrelated == []
+
+    # Directly relevant prompt about dump_resume.tcl: cosine ~ 0.995 >= 0.45 -> retrieved cleanly!
+    with patch("quip.services.rag.get_embeddings", new_callable=AsyncMock, return_value=[[0.1, 0.995]]):
+        relevant = await retrieve_context(
+            "что делает dump_resume.tcl",
+            chat_id=chat.id,
+            user_id=user.id,
+            db=db_session,
+            top_k=5,
+            workspace_id=ws.id,
+        )
+    assert len(relevant) == 1
+    assert relevant[0]["filename"] == "dump_resume.tcl"
+
+
 # ── Helper ──────────────────────────────────────────────────────────────────
 
 
 class FakeChunk:
     """Minimal stand-in for DocumentChunk in unit tests."""
 
-    def __init__(self, content, embedding, chunk_metadata, chunk_index=0, file_id=None):
+    def __init__(self, content, embedding, chunk_metadata, chunk_index=0, file_id=None, chat_id=None):
         self.content = content
         self.embedding = embedding
         self.chunk_metadata = chunk_metadata
         self.chunk_index = chunk_index
         self.file_id = file_id
+        self.chat_id = chat_id

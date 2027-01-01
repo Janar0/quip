@@ -34,6 +34,10 @@ MMR_POOL_MULTIPLIER = 2
 # Default MMR lambda — higher = more relevance, lower = more diversity.
 MMR_LAMBDA_DEFAULT = 0.7
 
+# Minimum cosine similarity for workspace-level files (chat_id IS NULL) so
+# unrelated old workspace files are never injected into fresh chats.
+WORKSPACE_MIN_SCORE_DEFAULT = 0.45
+
 # Max tokens for formatted RAG context. At ~4 chars/token for English, 3000
 # tokens ≈ 12KB of text — enough for 5-8 dense chunks without blowing context.
 FORMAT_MAX_TOKENS = 3000
@@ -45,11 +49,13 @@ def _score_rows(query_vec: list[float], rows: list) -> list[dict]:
     for chunk, filename, content_hash in rows:
         if not chunk.embedding:
             continue
+        chunk_chat_id = getattr(chunk, "chat_id", None)
         scored.append(
             {
                 "content": chunk.content,
                 "filename": filename,
                 "file_id": str(chunk.file_id),
+                "chat_id": str(chunk_chat_id) if chunk_chat_id else None,
                 "chunk_index": chunk.chunk_index,
                 "metadata": chunk.chunk_metadata or {},
                 "content_hash": content_hash,
@@ -126,6 +132,8 @@ async def retrieve_context(
     cross_chat = get_setting("rag_cross_chat", "false").lower() in ("true", "1", "yes")
 
     mmr_lambda = float(get_setting("rag_mmr_lambda", str(MMR_LAMBDA_DEFAULT)))
+    min_score = float(get_setting("rag_min_score", "0.0"))
+    workspace_min_score = float(get_setting("rag_workspace_min_score", str(WORKSPACE_MIN_SCORE_DEFAULT)))
 
     file_chat_filter = None
     chunk_chat_filter = None
@@ -191,11 +199,20 @@ async def retrieve_context(
     scored = await asyncio.to_thread(store.search, query_vec, rows, fetch_pool_size)
     t_score = time.monotonic()
 
+    # Filter out low-similarity workspace-level chunks so unrelated old files in
+    # the workspace do not hijack new chats with irrelevant context.
+    filtered_scored: list[dict] = []
+    for c in scored:
+        threshold = workspace_min_score if c.get("chat_id") is None else min_score
+        if c.get("score", 0.0) < threshold:
+            continue
+        filtered_scored.append(c)
+
     # Dedup by content_hash — keep highest score per hash
     seen_hashes: set[str] = set()
     deduped: list[dict] = []
     dupes = 0
-    for c in scored:
+    for c in filtered_scored:
         ch = c.get("content_hash") or ""
         if ch and ch in seen_hashes:
             dupes += 1
@@ -332,7 +349,12 @@ def format_rag_context(chunks: list[dict], max_tokens: int = FORMAT_MAX_TOKENS) 
     lines.append("[/Retrieved Context]")
 
     if included > 0 or archive:
-        lines.append("Use the above context to answer the user's question. Cite sources by filename when relevant.")
+        lines.append(
+            "The excerpts above were retrieved from workspace or chat files. "
+            "Use them ONLY if they directly relate to the user's request; "
+            "if the user is asking about an unrelated topic, ignore them completely. "
+            "Cite sources by filename when you use them."
+        )
     if has_images:
         lines.append(
             "If a chunk references `[image: img_N]` and you need to see that image, "

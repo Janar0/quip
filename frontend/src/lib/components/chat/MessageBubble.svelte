@@ -46,7 +46,6 @@
   let isAssistant = $derived(message.role === 'assistant');
   let hasReasoning = $derived(!!message.reasoning);
   let hasContent = $derived(!!message.content);
-  let isStreamingEmpty = $derived($isStreaming && !message.content && !message.error && (message.id === 'streaming' || message.id === $messages.at(-1)?.id));
   let editing = $state(false);
   let editText = $state('');
   const SEARCH_TOOLS = new Set(['web_search']);
@@ -63,6 +62,25 @@
     return !r?.widget && e.name !== 'generate_image' && e.name !== 'generate_music';
   }));
   let hasSearchExecs = $derived(searchExecs.length > 0);
+  let isCurrentStreamingMessage = $derived(
+    $isStreaming && (message.id === 'streaming' || message.id === $messages.at(-1)?.id),
+  );
+  let isReasoningActive = $derived(
+    isCurrentStreamingMessage && hasReasoning && !hasContent && !hasToolExecs && !message.error,
+  );
+  let isStreamingEmpty = $derived(
+    isCurrentStreamingMessage
+    && !message.content
+    && !message.error
+    && !hasReasoning
+    && !hasSearchExecs
+    && !hasToolExecs
+    && !hasArtifacts
+    && !message.research,
+  );
+  let showMessageActions = $derived(
+    hasContent && !$isStreaming && message.id !== 'streaming' && message.id !== 'temp-user',
+  );
   let hasSandboxExecs = $derived(regularExecs.length > 0);
   let hasWidgetExecs = $derived(widgetExecs.length > 0);
   let hasImageGenExecs = $derived(imageGenExecs.length > 0);
@@ -422,7 +440,7 @@
       {/if}
 
       {#if hasReasoning}
-        <ReasoningSection reasoning={message.reasoning ?? ''} html={renderedReasoning} />
+        <ReasoningSection reasoning={message.reasoning ?? ''} html={renderedReasoning} active={isReasoningActive} />
       {/if}
 
       {#if hasAttachments}
@@ -583,11 +601,11 @@
         <SourcesList sources={visibleSources} />
       {/if}
 
-      <!-- Action bar: buttons left, quiet model & hover-revealed cost right -->
-      {#if (hasContent && !$isStreaming && message.id !== 'streaming' && message.id !== 'temp-user') || totalCost > 0}
+      <!-- Action bar: always reserve height once content/stream is active so stream completion never jumps -->
+      {#if hasContent || totalCost > 0 || isCurrentStreamingMessage}
         <div class="flex items-center justify-between gap-2 mt-1.5 min-h-[28px]">
-          <div class="flex items-center gap-1">
-            {#if hasContent && !$isStreaming && message.id !== 'streaming' && message.id !== 'temp-user'}
+          <div class="flex items-center gap-1 transition-opacity duration-200 {showMessageActions ? 'opacity-100' : 'opacity-0 pointer-events-none'}">
+            {#if showMessageActions}
               <button class="p-1 rounded hover:bg-elevated transition-all active:scale-[0.88]" onclick={copyContent} title={$t('chat.copy')} aria-label={$t('chat.copy')}>
                 <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               </button>

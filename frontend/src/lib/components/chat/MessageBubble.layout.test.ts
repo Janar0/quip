@@ -68,4 +68,22 @@ describe('MessageBubble layout', () => {
     expect(indicator?.querySelector('.quip-thinking-orb')).not.toBeNull();
     expect(indicator?.textContent).toContain('chat.thinking');
   });
+
+  it('does not render duplicate thinking indicator once reasoning tokens are streaming', () => {
+    const thinking = makeAssistantMessage({
+      id: 'streaming',
+      content: '',
+      reasoning: 'Analyzing the request step by step...',
+    });
+    messages.set([thinking]);
+    isStreaming.set(true);
+
+    const { container } = render(MessageBubble, {
+      props: { message: thinking },
+    });
+
+    expect(container.querySelector('.quip-thinking-indicator')).toBeNull();
+    const matches = container.textContent?.match(/chat\.thinking/g) ?? [];
+    expect(matches).toHaveLength(1);
+  });
 });

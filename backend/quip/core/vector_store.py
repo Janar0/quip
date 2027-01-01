@@ -62,11 +62,13 @@ class SQLiteVectorStore(VectorStore):
         for chunk, filename, content_hash in rows:
             if not chunk.embedding:
                 continue
+            chunk_chat_id = getattr(chunk, "chat_id", None)
             scored.append(
                 {
                     "content": chunk.content,
                     "filename": filename,
                     "file_id": str(chunk.file_id),
+                    "chat_id": str(chunk_chat_id) if chunk_chat_id else None,
                     "chunk_index": chunk.chunk_index,
                     "metadata": chunk.chunk_metadata or {},
                     "content_hash": content_hash,
@@ -149,11 +151,13 @@ class HNSWVectorStore(VectorStore):
             if not entry:
                 continue
             chunk, filename, content_hash = entry
+            chunk_chat_id = getattr(chunk, "chat_id", None)
             results.append(
                 {
                     "content": chunk.content,
                     "filename": filename,
                     "file_id": str(chunk.file_id),
+                    "chat_id": str(chunk_chat_id) if chunk_chat_id else None,
                     "chunk_index": chunk.chunk_index,
                     "metadata": chunk.chunk_metadata or {},
                     "content_hash": content_hash,

@@ -1,6 +1,6 @@
 import { processSSEStream, setStreamError } from './chat-stream';
 import { api } from '$lib/api/client';
-import { chatList, activeChat, activeChatId, messages, hasMoreMessages, selectedModel, isLoading, searchEnabled, researchEnabled, voiceEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
+import { chatList, activeChat, activeChatId, newChatSignal, messages, hasMoreMessages, selectedModel, isLoading, searchEnabled, researchEnabled, voiceEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
 import { buildThread } from '$lib/utils/thread';
 import { get, writable, type Writable } from 'svelte/store';
 import { t } from 'svelte-i18n';
@@ -98,6 +98,7 @@ export function enterNewChatView(): void {
   branchSelections.set({});
   isLoading.set(false);
   stopResearchPolling();
+  newChatSignal.update((n) => n + 1);
 }
 
 function messageStoreForRun(runId: string): Writable<MessageInfo[]> {
@@ -463,10 +464,13 @@ export async function streamChat(
     : tailId;
 
   // Add user message with temp ID
+  const userClientKey = `live-user-${crypto.randomUUID()}`;
+  const assistantClientKey = `live-assistant-${crypto.randomUUID()}`;
   context.messages.update((msgs) => [
     ...msgs,
     {
       id: 'temp-user',
+      clientKey: userClientKey,
       chat_id: chatId ?? '',
       role: 'user' as const,
       content: text,
@@ -481,6 +485,7 @@ export async function streamChat(
     ...msgs,
     {
       id: 'streaming',
+      clientKey: assistantClientKey,
       chat_id: chatId ?? '',
       role: 'assistant' as const,
       content: '',
@@ -576,6 +581,7 @@ export async function regenerateMessage(chatId: string, messageId: string, model
     ...msgs,
     {
       id: 'streaming',
+      clientKey: `live-assistant-${crypto.randomUUID()}`,
       chat_id: chatId,
       role: 'assistant' as const,
       content: '',

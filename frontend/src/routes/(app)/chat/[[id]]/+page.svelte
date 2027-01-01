@@ -8,7 +8,7 @@
   import { fade, fly } from 'svelte/transition';
   import { D2, easeOut } from '$lib/motion';
   import { currentUser } from '$lib/stores/auth';
-  import { activeChat, messages, isLoading, isStreaming, selectedModel } from '$lib/stores/chat';
+  import { activeChat, messages, isLoading, isStreaming, selectedModel, newChatSignal } from '$lib/stores/chat';
   import {
     enterNewChatView,
     loadChat,
@@ -20,7 +20,7 @@
   import type { UploadedFile } from '$lib/api/files';
   import { exportAsMarkdown } from '$lib/utils/export';
   import ChatPane from '$lib/components/chat/ChatPane.svelte';
-  import { selectedWorkspace, selectedWorkspaceId, selectWorkspace } from '$lib/stores/workspaces';
+  import { selectedWorkspaceId, selectWorkspace } from '$lib/stores/workspaces';
   import { activeDrawer, closeDrawer, openDrawer } from '$lib/stores/drawer';
   import { showSidebar } from '$lib/stores/ui';
 
@@ -29,6 +29,7 @@
   let localChatId = $state<string | undefined>(undefined);
   let lastHandledId: string | null | undefined = undefined;
   let skipLoadForId: string | undefined = undefined;
+  let lastNewChatSignal = get(newChatSignal);
 
   let routeChatId = $derived.by(() => {
     if (page.params.id) return page.params.id;
@@ -58,6 +59,32 @@
       }
     }
   }
+
+  function syncStartUrl() {
+    const ws = untrack(() => page.url.searchParams.get('workspace') ?? $selectedWorkspaceId);
+    const url = ws ? `/chat?workspace=${encodeURIComponent(ws)}` : '/chat';
+    try {
+      replaceState(url, {});
+    } catch {
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(window.history.state, '', url);
+      }
+    }
+  }
+
+  $effect(() => {
+    const sig = $newChatSignal;
+    if (sig === lastNewChatSignal) return;
+    lastNewChatSignal = sig;
+    localChatId = undefined;
+    skipLoadForId = undefined;
+    if (!untrack(() => routeChatId)) {
+      lastHandledId = null;
+      if (typeof window !== 'undefined' && window.location.pathname !== '/chat') {
+        syncStartUrl();
+      }
+    }
+  });
 
   $effect(() => {
     const requested = page.url.searchParams.get('workspace');
@@ -136,6 +163,7 @@
     modeHint?: 'search' | 'research',
   ) {
     const currentId = effectiveChatId;
+    const sendSignal = get(newChatSignal);
     const newChatId = await streamChat(
       text,
       currentId,
@@ -145,12 +173,12 @@
       workspaceId,
       modeHint,
       (ids) => {
-        if (ids.chatId && !currentId) {
+        if (ids.chatId && !currentId && get(newChatSignal) === sendSignal) {
           adoptNewChatId(ids.chatId, text);
         }
       },
     );
-    if (newChatId && !currentId) {
+    if (newChatId && !currentId && get(newChatSignal) === sendSignal) {
       adoptNewChatId(newChatId, text);
     }
   }
@@ -247,16 +275,6 @@
       >
         {firstName ? $t('home.greetingPersonal', { values: { name: firstName } }) : $t('home.greeting')}
       </h1>
-
-      {#if $selectedWorkspace}
-        <a
-          href={`/workspace/${$selectedWorkspace.id}`}
-          class="quip-theme-hover mt-3 text-[11.5px] px-3 py-1 rounded-full transition-colors"
-          style="color: var(--quip-text-dim); border: 1px solid var(--quip-border)"
-        >
-          {$t('workspace.label')}: {$selectedWorkspace.name}
-        </a>
-      {/if}
     {/snippet}
 
     {#snippet startFooter()}

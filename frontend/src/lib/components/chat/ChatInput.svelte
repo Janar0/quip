@@ -3,15 +3,15 @@
 </script>
 
 <script lang="ts">
+  import { onMount, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import { toast } from 'svelte-sonner';
   import { fade } from 'svelte/transition';
   import { D1 } from '$lib/motion';
-  import { isStreaming, researchEnabled, voiceEnabled } from '$lib/stores/chat';
+  import { isStreaming, newChatSignal, researchEnabled } from '$lib/stores/chat';
   import { stopGeneration } from '$lib/api/chats';
   import { uploadFiles, deleteFile, type UploadedFile } from '$lib/api/files';
   import ModelSelector from './ModelSelector.svelte';
-  import VoiceCallPanel from './VoiceCallPanel.svelte';
 
   const composerUid = ++nextComposerId;
   const attachLabelId = `composer-attach-label-${composerUid}`;
@@ -38,8 +38,64 @@
   let fileInputEl: HTMLInputElement;
   let plusMenuWrapperEl = $state<HTMLDivElement | undefined>();
   let isDragOver = $state(false);
-  let voicePanelOpen = $state(false);
   let dragCounter = 0;
+
+  function isCoarsePointer(): boolean {
+    return typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(pointer: coarse)').matches;
+  }
+
+  function focusTextarea() {
+    if (!textareaEl || isCoarsePointer()) return;
+    const active = document.activeElement;
+    if (active instanceof Element && active !== document.body && active !== textareaEl) {
+      if (active.closest('[role="dialog"], dialog')) return;
+    }
+    textareaEl.focus({ preventScroll: true });
+  }
+
+  onMount(() => {
+    focusTextarea();
+    tick().then(focusTextarea);
+  });
+
+  // Auto-focus when entering a new chat, switching chats, or returning to the start screen.
+  $effect(() => {
+    void chatId;
+    void variant;
+    void $newChatSignal;
+    tick().then(focusTextarea);
+  });
+
+  // Let desktop users start typing immediately without clicking inside the composer first.
+  function handleGlobalTypeToFocus(e: KeyboardEvent) {
+    if (!textareaEl || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.length !== 1) return;
+    if (e.key === '/' || e.key === '?') return;
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (
+      target && (
+        target.tagName === 'INPUT'
+        || target.tagName === 'TEXTAREA'
+        || target.tagName === 'SELECT'
+        || target.isContentEditable
+        || target.closest('[role="dialog"], dialog, [role="menu"], [popover]')
+      )
+    ) {
+      return;
+    }
+    if (e.key === ' ' && target && target.closest('button, a, summary, [role="button"]')) {
+      return;
+    }
+    textareaEl.focus({ preventScroll: true });
+  }
+
+  function handleShellClick(e: MouseEvent) {
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest('button, a, input, textarea, [role="menu"], [popover]')) return;
+    textareaEl?.focus();
+  }
 
   interface AttachedFile {
     _id: number;
@@ -68,7 +124,7 @@
     if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
     if (textareaEl) {
       textareaEl.style.height = 'auto';
-      textareaEl.style.height = Math.min(textareaEl.scrollHeight, 200) + 'px';
+      textareaEl.style.height = Math.max(34, Math.min(textareaEl.scrollHeight, 200)) + 'px';
     }
   });
 
@@ -254,6 +310,7 @@
     }
     text = '';
     attachedFiles = [];
+    queueMicrotask(() => focusTextarea());
   }
 
   function handleKeydown(e: KeyboardEvent) {
@@ -281,6 +338,8 @@
   }
 </script>
 
+<svelte:window onkeydown={handleGlobalTypeToFocus} />
+
 {#if isDragOver}
   <div
     class="fixed inset-0 z-50 bg-elevated/5 border-2 border-dashed border-outline/40 pointer-events-none flex items-center justify-center"
@@ -290,21 +349,18 @@
   </div>
 {/if}
 
-{#if voicePanelOpen && chatId}
-  {#key chatId}
-    <div class="mx-auto max-w-3xl px-4 pt-2">
-      <VoiceCallPanel {chatId} onClose={() => { voicePanelOpen = false; }} />
-    </div>
-  {/key}
-{/if}
-
 <form
   onsubmit={handleSubmit}
   class="relative px-4 pb-4 pt-2 {variant === 'start' ? 'quip-home-composer' : ''}"
   aria-label="Chat input"
 >
   <div class="max-w-3xl mx-auto">
-    <div class="quip-composer-shell rounded-[24px] {$isStreaming && variant === 'chat' ? 'is-streaming' : ''}">
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="quip-composer-shell rounded-[26px] cursor-text {$isStreaming && variant === 'chat' ? 'is-streaming' : ''}"
+      onclick={handleShellClick}
+    >
       <!-- Attachment preview strip -->
       {#if attachedFiles.length > 0}
         <div class="flex gap-2 px-3.5 pt-3 pb-1 overflow-x-auto">
@@ -367,11 +423,112 @@
         </div>
       {/if}
 
-      <!-- Textarea -->
-      <div class="px-3.5 pt-3 pb-1">
+      <!-- Active mode chip (only when Deep Research is explicitly enabled) -->
+      {#if deepResearch && $researchEnabled}
+        <div class="flex items-center gap-1.5 px-3.5 pt-2.5 pb-0 min-w-0">
+          <div
+            class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full text-xs font-medium min-w-0 max-w-full"
+            style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border-strong); color: var(--quip-text);"
+          >
+            <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/>
+              <path d="m21 21-4.35-4.35"/>
+            </svg>
+            <span class="truncate min-w-0">{$t('research.mode')}</span>
+            <button
+              type="button"
+              class="inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-colors quip-theme-hover cursor-pointer"
+              style="color: var(--quip-text-dim);"
+              onclick={() => (deepResearch = false)}
+              aria-label={$t('common.close')}
+              title={$t('common.close')}
+              disabled={$isStreaming}
+            >
+              <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      <!-- Single-row composer bar (auto-expands vertically for multiline prompts) -->
+      <div class="flex items-end gap-2 px-2.5 py-2">
+        <!-- + button (opens popover when researchEnabled, direct file picker otherwise) -->
+        <div class="relative shrink-0 flex items-center h-[34px]" bind:this={plusMenuWrapperEl}>
+          <button
+            type="button"
+            class="quip-composer-plus-btn"
+            onclick={handlePlusClick}
+            title={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
+            aria-label={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
+            aria-haspopup={$researchEnabled ? 'menu' : undefined}
+            aria-expanded={$researchEnabled ? plusMenuOpen : undefined}
+            disabled={$isStreaming}
+          >
+            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+          </button>
+          {#if plusMenuOpen && $researchEnabled}
+            <div
+              class="quip-composer-popover absolute bottom-full left-0 mb-2 w-64 flex flex-col gap-0.5"
+              role="menu"
+              aria-label={$t('chat.addMenu')}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                aria-labelledby={attachLabelId}
+                aria-describedby={attachHintId}
+                class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
+                onclick={handleAttachFromMenu}
+              >
+                <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
+                </svg>
+                <span class="min-w-0 flex flex-col">
+                  <span id={attachLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('chat.attach')}</span>
+                  <span id={attachHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('chat.attachFilesHint')}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                aria-labelledby={researchLabelId}
+                aria-describedby={researchHintId}
+                class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
+                onclick={handleDeepResearchFromMenu}
+              >
+                <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="m21 21-4.35-4.35"/>
+                </svg>
+                <span class="min-w-0 flex flex-col">
+                  <span id={researchLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('research.mode')}</span>
+                  <span id={researchHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('research.modeHint')}</span>
+                </span>
+              </button>
+            </div>
+          {/if}
+        </div>
+
+        <input
+          type="file"
+          multiple
+          class="hidden"
+          bind:this={fileInputEl}
+          onchange={handleFileSelect}
+          accept="*/*"
+        />
+
+        <!-- Textarea -->
         <textarea
           id="chat-input"
-          class="quip-composer-textarea w-full min-h-[40px] max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-relaxed"
+          rows="1"
+          class="quip-composer-textarea flex-1 min-w-0 max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-[22px] py-[6px]"
           style="color: var(--quip-text); --tw-placeholder-opacity: 1"
           placeholder={isDragOver ? $t('chat.dropFiles') : (variant === 'chat' ? $t('chat.replyPlaceholder') : $t('home.startChat'))}
           bind:value={text}
@@ -379,125 +536,9 @@
           onkeydown={handleKeydown}
           onpaste={handlePaste}
         ></textarea>
-      </div>
-
-      <!-- Action bar -->
-      <div class="flex items-center justify-between gap-2 pl-3.5 pr-3 pb-2 pt-1">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <!-- + button (opens popover when researchEnabled, direct file picker otherwise) -->
-          <div class="relative shrink-0" bind:this={plusMenuWrapperEl}>
-            <button
-              type="button"
-              class="quip-composer-plus-btn"
-              onclick={handlePlusClick}
-              title={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
-              aria-label={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
-              aria-haspopup={$researchEnabled ? 'menu' : undefined}
-              aria-expanded={$researchEnabled ? plusMenuOpen : undefined}
-              disabled={$isStreaming}
-            >
-              <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19"/>
-                <line x1="5" y1="12" x2="19" y2="12"/>
-              </svg>
-            </button>
-            {#if plusMenuOpen && $researchEnabled}
-              <div
-                class="quip-composer-popover absolute bottom-full left-0 mb-2 w-64 flex flex-col gap-0.5"
-                role="menu"
-                aria-label={$t('chat.addMenu')}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-labelledby={attachLabelId}
-                  aria-describedby={attachHintId}
-                  class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
-                  onclick={handleAttachFromMenu}
-                >
-                  <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
-                  </svg>
-                  <span class="min-w-0 flex flex-col">
-                    <span id={attachLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('chat.attach')}</span>
-                    <span id={attachHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('chat.attachFilesHint')}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  aria-labelledby={researchLabelId}
-                  aria-describedby={researchHintId}
-                  class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
-                  onclick={handleDeepResearchFromMenu}
-                >
-                  <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="7"/>
-                    <path d="m21 21-4.35-4.35"/>
-                  </svg>
-                  <span class="min-w-0 flex flex-col">
-                    <span id={researchLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('research.mode')}</span>
-                    <span id={researchHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('research.modeHint')}</span>
-                  </span>
-                </button>
-              </div>
-            {/if}
-          </div>
-
-          <input
-            type="file"
-            multiple
-            class="hidden"
-            bind:this={fileInputEl}
-            onchange={handleFileSelect}
-            accept="*/*"
-          />
-
-          {#if deepResearch && $researchEnabled}
-            <div
-              class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full text-xs font-medium min-w-0 max-w-full"
-              style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border-strong); color: var(--quip-text);"
-            >
-              <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="11" cy="11" r="7"/>
-                <path d="m21 21-4.35-4.35"/>
-              </svg>
-              <span class="truncate min-w-0">{$t('research.mode')}</span>
-              <button
-                type="button"
-                class="inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full transition-colors quip-theme-hover cursor-pointer"
-                style="color: var(--quip-text-dim);"
-                onclick={() => (deepResearch = false)}
-                aria-label={$t('common.close')}
-                title={$t('common.close')}
-                disabled={$isStreaming}
-              >
-                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18"/>
-                  <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-              </button>
-            </div>
-          {/if}
-
-          {#if chatId && variant === 'chat' && $voiceEnabled}
-            <button
-              type="button"
-              class="w-[30px] h-[30px] inline-flex items-center justify-center rounded-full quip-icon-btn active:scale-[0.92] shrink-0"
-              onclick={() => { voicePanelOpen = !voicePanelOpen; }}
-              title={$t('voice.open')}
-              aria-label={$t('voice.open')}
-              aria-expanded={voicePanelOpen}
-            >
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.37a16 16 0 0 0 6 6l.91-.91a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62a2 2 0 0 1 1.72 2.29z"/>
-              </svg>
-            </button>
-          {/if}
-        </div>
 
         <!-- Model selector & Send / Stop -->
-        <div class="flex items-center gap-1.5 min-w-0">
+        <div class="flex items-center gap-1 min-w-0 h-[34px] max-w-[190px] sm:max-w-[230px]">
           <ModelSelector variant="composer" />
           {#if $isStreaming}
             <button

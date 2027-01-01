@@ -23,7 +23,7 @@ vi.mock('$app/navigation', () => ({
 }));
 
 import ChatRoute from './+page.svelte';
-import { loadChat } from '$lib/api/chats';
+import { enterNewChatView, loadChat } from '$lib/api/chats';
 
 describe('unified /chat/[[id]] route', () => {
   beforeEach(() => {
@@ -212,5 +212,14 @@ describe('unified /chat/[[id]] route', () => {
     expect(halo?.classList.contains('is-active')).toBe(false);
     expect(mockState.goto).not.toHaveBeenCalled();
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/chats/new-chat-99')).toBe(false);
+
+    // Clicking "New Chat" (enterNewChatView) after shallow replaceState must return to startMode!
+    enterNewChatView();
+    await waitFor(() => {
+      expect(halo?.classList.contains('is-active')).toBe(true);
+      expect(container.querySelector('header')).toBeNull();
+    });
+    expect(container.querySelector('a[href^="/workspace/"]')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
   });
 });

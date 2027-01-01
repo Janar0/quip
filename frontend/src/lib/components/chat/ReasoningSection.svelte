@@ -4,10 +4,14 @@
   import { t } from 'svelte-i18n';
   import { isStreaming } from '$lib/stores/chat';
 
-  let { reasoning, html }: { reasoning: string; html: string } = $props();
+  let {
+    reasoning,
+    html,
+    active,
+  }: { reasoning: string; html: string; active?: boolean } = $props();
   let open = $state(false);
 
-  let isThinking = $derived($isStreaming && reasoning.length > 0);
+  let isThinking = $derived(active ?? ($isStreaming && reasoning.length > 0));
 </script>
 
 <div class="quip-activity-quiet mb-2">

@@ -1,14 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import ChatInput from './ChatInput.svelte';
+import VoiceCallPanel from './VoiceCallPanel.svelte';
 import { VoiceSession } from '$lib/services/voice/session';
 import { voiceApi } from '$lib/api/voice';
-import { voiceEnabled } from '$lib/stores/chat';
 
-beforeEach(() => { voiceEnabled.set(true); });
-afterEach(() => { cleanup(); voiceEnabled.set(false); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-it('ends the previous voice session when an active panel changes chat', async () => {
+it('ends the active voice session when VoiceCallPanel unmounts on chat route change', async () => {
   vi.spyOn(voiceApi, 'config').mockResolvedValue({
     enabled: true, model: 'qwen-audio-3.1-realtime-plus', camera_supported: false,
   });
@@ -19,15 +17,13 @@ it('ends the previous voice session when an active panel changes chat', async ()
     });
   });
   const end = vi.spyOn(VoiceSession.prototype, 'end').mockResolvedValue();
-  const onSend = vi.fn();
-  const view = render(ChatInput, { props: { chatId: 'chat-A', onSend, variant: 'chat' } });
-  await fireEvent.click(screen.getByRole('button', { name: 'voice.open' }));
+  const view = render(VoiceCallPanel, { props: { chatId: 'chat-A', onClose: vi.fn() } });
   await fireEvent.click(screen.getByRole('button', { name: 'voice.start' }));
-  await view.rerender({ chatId: 'chat-B', onSend, variant: 'chat' });
+  view.unmount();
   expect(end).toHaveBeenCalledOnce();
 });
 
-it('starting an already open voice panel after a chat route change targets the visible chat', async () => {
+it('starting a fresh VoiceCallPanel after a chat route change targets the visible chat', async () => {
   vi.spyOn(voiceApi, 'config').mockResolvedValue({
     enabled: true, model: 'qwen-audio-3.1-realtime-plus', camera_supported: false,
   });
@@ -36,10 +32,9 @@ it('starting an already open voice panel after a chat route change targets the v
     startedChats.push(this.chatId);
   });
   vi.spyOn(VoiceSession.prototype, 'end').mockResolvedValue();
-  const onSend = vi.fn();
-  const view = render(ChatInput, { props: { chatId: 'chat-A', onSend, variant: 'chat' } });
-  await fireEvent.click(screen.getByRole('button', { name: 'voice.open' }));
-  await view.rerender({ chatId: 'chat-B', onSend, variant: 'chat' });
+  const view = render(VoiceCallPanel, { props: { chatId: 'chat-A', onClose: vi.fn() } });
+  view.unmount();
+  render(VoiceCallPanel, { props: { chatId: 'chat-B', onClose: vi.fn() } });
   await fireEvent.click(screen.getByRole('button', { name: 'voice.start' }));
   expect(startedChats).toEqual(['chat-B']);
 });
