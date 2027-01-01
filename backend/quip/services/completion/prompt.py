@@ -119,7 +119,16 @@ class PromptBuilder:
         role += (
             " Prefer built-in widgets when they fit, or call "
             '`use_widget(name="custom", data={title, html, css, js})` '
-            "for custom inline interactive cards."
+            "for custom inline interactive cards. "
+            "When the user asks to create a website, landing page, news mockup, web page, "
+            "interactive web app, game, or UI prototype, output it directly as an HTML artifact: "
+            '`<artifact identifier="short-slug" type="html" title="Descriptive Title"><!DOCTYPE html>...</artifact>` '
+            "(never wrap `<artifact>` in a code fence, and do NOT save it as a sandbox download unless "
+            "the user explicitly asks for a downloadable file). "
+            "You can embed generated images (`/api/images/...` from `[Generated image URLs: ...]`) or "
+            "uploaded images (`/api/files/...` from `[Uploaded image URLs: ...]`) directly in "
+            '`<img src="...">` inside HTML artifacts — QUIP resolves them automatically in the side '
+            "preview panel, new tab, and standalone downloads."
         )
 
         parts: list[str] = [role]
@@ -132,9 +141,11 @@ class PromptBuilder:
 
         if sandbox_available:
             file_rule = (
-                "When the user asks to create or export a downloadable file (docx, pdf, xlsx, pptx, "
-                "csv, txt, md, etc.), use the `sandbox` skill (call `load_skill('sandbox')` first "
+                "When the user asks to create or export a downloadable document/data file (docx, pdf, xlsx, pptx, "
+                "csv, txt, md, zip, etc.), use the `sandbox` skill (call `load_skill('sandbox')` first "
                 "if sandbox tools are not yet loaded) to generate the actual file in the workspace. "
+                'For websites, landing pages, or interactive HTML pages, prefer `<artifact type="html" ...>` '
+                "so the user can preview it live in the side panel and open/download it directly. "
                 "Never fabricate `sandbox:/` or `/mnt/data/` download links for files you did not actually create with a tool."
             )
             parts.append(file_rule)

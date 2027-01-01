@@ -1,5 +1,6 @@
 /** Translate completion events into chat state; transport framing lives in sse.ts. */
 import { messages, chatList, activeChat, type ContentBlock, type MessageInfo, type ResearchSubAgentInfo, type SearchImageInfo, type ResearchRunInfo } from '$lib/stores/chat';
+import { selectArtifact } from '$lib/stores/artifacts';
 import { extractStreamingArtifacts } from '$lib/utils/artifacts';
 import { mergeResearchSnapshot } from './research-projection';
 import { readSSE } from './sse';
@@ -25,6 +26,7 @@ export async function processSSEStream(
   let chatId: string | undefined;
   let userMessageId: string | undefined;
   let messageId: string | undefined;
+  const autoOpenedHtmlArtifacts = new Set<string>();
 
   try {
     for await (const { event: currentEvent, data: raw } of readSSE(response)) {
@@ -113,6 +115,18 @@ export async function processSSEStream(
             });
             return msgs.map((m) => (m.id === targetId ? { ...m, artifacts } : m));
           });
+          // Auto-open newly finished HTML site artifacts in the right-side panel on desktop.
+          if (streamMessages === messages && typeof window !== 'undefined' && window.innerWidth >= 900) {
+            const latestHtml = completed.findLast((a) => a.type === 'html');
+            if (latestHtml) {
+              const idx = completed.indexOf(latestHtml);
+              const artId = `stream-${idx}-${latestHtml.identifier}`;
+              if (!autoOpenedHtmlArtifacts.has(artId)) {
+                autoOpenedHtmlArtifacts.add(artId);
+                selectArtifact(artId);
+              }
+            }
+          }
         }
       } else if (currentEvent === 'content_replace') {
         fullContent = typeof data.text === 'string' ? data.text : '';

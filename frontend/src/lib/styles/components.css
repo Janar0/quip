@@ -620,7 +620,7 @@ a.preset-outlined:hover {
   box-shadow: -16px 0 40px rgba(15, 17, 22, 0.12);
 }
 @media (min-width: 640px) {
-  .quip-chat-drawer--artifacts { max-width: 480px; }
+  .quip-chat-drawer--artifacts { max-width: 560px; }
   .quip-chat-drawer--files { max-width: 380px; }
 }
 @media (max-width: 639px) {
@@ -635,7 +635,7 @@ a.preset-outlined:hover {
     box-shadow: none;
     max-width: none;
   }
-  .quip-chat-drawer--artifacts { width: clamp(420px, 42%, 520px); }
+  .quip-chat-drawer--artifacts { width: clamp(480px, 50%, 780px); }
   .quip-chat-drawer--files { width: 360px; }
 }
 @supports not (container-type: inline-size) {
@@ -648,7 +648,7 @@ a.preset-outlined:hover {
       box-shadow: none;
       max-width: none;
     }
-    .quip-chat-drawer--artifacts { width: clamp(420px, 42%, 520px); }
+    .quip-chat-drawer--artifacts { width: clamp(480px, 50%, 780px); }
     .quip-chat-drawer--files { width: 360px; }
   }
 }

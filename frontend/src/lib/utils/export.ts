@@ -1,4 +1,5 @@
 import type { ChatInfo, MessageInfo } from '$lib/stores/chat';
+import { sanitizeFilename } from '$lib/utils/download';
 
 function download(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
@@ -8,6 +9,11 @@ function download(filename: string, content: string, mime: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+function buildExportFilename(title: string | null | undefined, ext: 'json' | 'md'): string {
+  const stem = sanitizeFilename(title, 'chat').slice(0, 80);
+  return `${stem}.${ext}`;
 }
 
 export function exportAsJSON(chat: ChatInfo, messages: MessageInfo[]): void {
@@ -24,8 +30,7 @@ export function exportAsJSON(chat: ChatInfo, messages: MessageInfo[]): void {
       created_at: m.created_at,
     })),
   };
-  const filename = `${chat.title.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 50)}.json`;
-  download(filename, JSON.stringify(data, null, 2), 'application/json');
+  download(buildExportFilename(chat.title, 'json'), JSON.stringify(data, null, 2), 'application/json');
 }
 
 export function exportAsMarkdown(chat: ChatInfo, messages: MessageInfo[]): void {
@@ -34,6 +39,5 @@ export function exportAsMarkdown(chat: ChatInfo, messages: MessageInfo[]): void 
     const label = m.role === 'user' ? '**User**' : `**Assistant** (${m.model || 'unknown'})`;
     md += `### ${label}\n\n${m.content}\n\n---\n\n`;
   }
-  const filename = `${chat.title.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 50)}.md`;
-  download(filename, md, 'text/markdown');
+  download(buildExportFilename(chat.title, 'md'), md, 'text/markdown');
 }

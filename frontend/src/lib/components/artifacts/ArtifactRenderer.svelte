@@ -7,7 +7,7 @@
   import MermaidRenderer from './MermaidRenderer.svelte';
   import HtmlRenderer from './HtmlRenderer.svelte';
 
-  let { artifact }: { artifact: Artifact } = $props();
+  let { artifact, fillHeight = false }: { artifact: Artifact; fillHeight?: boolean } = $props();
 
   let parsedData = $derived.by(() => {
     if (['plot', 'chart', 'table'].includes(artifact.type)) {
@@ -30,9 +30,9 @@
 {:else if artifact.type === 'mermaid'}
   <MermaidRenderer content={artifact.content} />
 {:else if artifact.type === 'svg'}
-  <HtmlRenderer content={artifact.content} title={artifact.title} allowScripts={false} />
+  <HtmlRenderer content={artifact.content} title={artifact.title} allowScripts={false} {fillHeight} />
 {:else if artifact.type === 'html'}
-  <HtmlRenderer content={artifact.content} title={artifact.title} />
+  <HtmlRenderer content={artifact.content} title={artifact.title} {fillHeight} />
 {:else}
   <CodeRenderer content={artifact.content} language={artifact.language ?? ''} />
 {/if}

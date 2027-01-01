@@ -13,7 +13,7 @@
     type SourceInfo,
     type ImageMode,
   } from '$lib/utils/markdown';
-  import { stripArtifactTags } from '$lib/utils/artifacts';
+  import { extractStreamingArtifacts, stripArtifactTags } from '$lib/utils/artifacts';
   import { formatRelativeTime, parseServerDate } from '$lib/utils/time';
   import { getGeneratedImageUrl, getGeneratedAudioUrl } from '$lib/api/files';
   import { t, locale } from 'svelte-i18n';
@@ -68,6 +68,10 @@
   let isReasoningActive = $derived(
     isCurrentStreamingMessage && hasReasoning && !hasContent && !hasToolExecs && !message.error,
   );
+  let streamingArtifact = $derived.by(() => {
+    if (!isCurrentStreamingMessage || !message.content.includes('<artifact')) return null;
+    return extractStreamingArtifacts(message.content).find((a) => !a.isComplete) ?? null;
+  });
   let isStreamingEmpty = $derived(
     isCurrentStreamingMessage
     && !message.content
@@ -76,6 +80,7 @@
     && !hasSearchExecs
     && !hasToolExecs
     && !hasArtifacts
+    && !streamingArtifact
     && !message.research,
   );
   let showMessageActions = $derived(
@@ -589,6 +594,15 @@
             {#each musicGenExecs as exec (exec.id)}{@render musicExecView(exec)}{/each}
           </div>
         {/if}
+      {/if}
+
+      {#if streamingArtifact}
+        <div class="quip-activity-quiet my-2" role="status" aria-live="polite">
+          <div class="inline-flex items-center gap-2 py-1 text-[12.5px] text-muted">
+            <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
+            <span>{$t('artifacts.creating', { values: { title: streamingArtifact.title } })}</span>
+          </div>
+        </div>
       {/if}
 
       {#if hasArtifacts}

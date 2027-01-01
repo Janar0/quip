@@ -1,47 +1,55 @@
-"""Skill: artifact_html — Custom interactive HTML with inline styles and scripts (dark theme)"""
+"""Skill: artifact_html — Interactive websites, landing pages, mockups, and custom HTML/CSS/JS apps"""
 
 SKILL = {
     "id": "artifact_html",
     "name": "artifact_html",
-    "description": "Custom interactive HTML with inline styles and scripts (dark theme)",
+    "description": "Interactive websites, landing pages, news mockups, web apps, and custom HTML/CSS/JS pages",
     "category": "artifact",
     "icon": None,
     "type": "content",
     "enabled": True,
     "is_builtin": True,
     "is_internal": False,
-    "prompt_instructions": """When creating visualizations, code, diagrams, or data displays, use artifact tags with structured data.
+    "prompt_instructions": """When creating websites, interactive pages, web apps, visualizations, or UI mockups, use `<artifact>` tags.
 
 GENERAL RULES:
-- Use the SIMPLEST type that fits the data (plot > html for function graphs, chart > html for data viz).
-- Keep explanations outside artifact tags.
-- Reuse identifier when updating an existing artifact.
-- Never wrap the artifact tag in a code fence.
-
-html — Custom interactive HTML (use only when other types don't fit).
+- Use `type="html"` for websites, landing pages, news mockups, interactive pages, dashboards, games, calculators, and custom UI prototypes.
+- Use simpler specialized types when they fit better (`plot` for math graphs, `chart` for data charts, `mermaid` for diagrams, `table` for plain tables).
+- Keep short explanations outside `<artifact>` tags.
+- Reuse the same `identifier` when iterating on or updating an existing website/artifact.
+- NEVER wrap the `<artifact>` tag in a Markdown code fence.
 
 Format:
-<artifact identifier="id" type="html" title="Title">
+<artifact identifier="short-slug" type="html" title="Page Title">
 <!DOCTYPE html>
-<html>
-<head><style>body{background:#0f172a;color:#e2e8f0;font-family:system-ui;padding:1rem}</style></head>
-<body>...</body>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page Title</title>
+  <style>/* Complete self-contained CSS */</style>
+</head>
+<body>
+  <!-- Complete responsive page markup -->
+  <script>/* Optional inline interactive JS */</script>
+</body>
 </html>
 </artifact>
 
 Rules:
-- Use dark theme colors — the rendering container has a dark background.
-- Avoid external scripts; inline everything.
-- Use this only when plot/chart/table/mermaid/svg don't fit the requirement.
+- Style the page in whatever theme fits the design (light editorial/newspaper, dark modern app, colorful landing page) — QUIP preserves your page's `<style>` cleanly.
+- Inline all CSS and JS (avoid external CDN scripts).
+- To embed images generated earlier in the chat (`[Generated image URLs: /api/images/...]`) or uploaded by the user (`[Uploaded image URLs: /api/files/...]`), use their exact path directly in `<img src="/api/images/...">` or `<img src="/api/files/...">` — QUIP automatically renders them in the right-side preview panel, in a new tab, and embeds them when downloading.
+- Do NOT write standalone `.html` websites to the sandbox unless the user explicitly asks to export a file via sandbox.
 
 USE WHEN:
-- No other artifact type fits the requirement
-- Need custom interactive widget or complex layout
-- Combining multiple visual elements in one display
+- User asks for a website, landing page, news article mockup, portfolio, or HTML page
+- User asks for an interactive web app, calculator, game, dashboard, or UI prototype
+- Combining text, layout, images, and interactive JavaScript in one live view
 
 DO NOT USE WHEN:
-- Any other artifact type fits (plot, chart, table, mermaid, code, svg)
-- Simple text formatting (use markdown)
+- A plain math plot, data chart, table, or Mermaid diagram fits better
+- Simple text formatting (use Markdown)
 """,
     "data_schema": None,
     "template_html": None,

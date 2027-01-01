@@ -78,6 +78,7 @@
     lastNewChatSignal = sig;
     localChatId = undefined;
     skipLoadForId = undefined;
+    if (untrack(() => $activeDrawer) === 'artifacts') closeDrawer();
     if (!untrack(() => routeChatId)) {
       lastHandledId = null;
       if (typeof window !== 'undefined' && window.location.pathname !== '/chat') {
@@ -97,7 +98,10 @@
     const prevId = lastHandledId;
     lastHandledId = targetId;
 
-    if (prevId) stopResearchPolling(prevId);
+    if (prevId) {
+      stopResearchPolling(prevId);
+      if (untrack(() => $activeDrawer) === 'artifacts') closeDrawer();
+    }
 
     if (targetId) {
       localChatId = targetId;
