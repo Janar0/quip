@@ -207,7 +207,7 @@ async def get_features(user: User = Depends(get_current_user)):
     return {
         "search_enabled": get_bool_setting("search_enabled", False),
         "research_enabled": research_enabled,
-        "tool_gating_enabled": get_bool_setting("tool_gating_enabled", True),
+        "tool_gating_enabled": get_bool_setting("tool_gating_enabled", False),
         "roki_enabled": roki_enabled(),
         "rakazo_url": oidc.rakazo_url if (oidc := oidc_config()) else "",
     }

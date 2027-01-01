@@ -40,44 +40,47 @@ def _should_add_cache_control(model: str) -> bool:
     return model.startswith("anthropic/")
 
 
-def _mark_last_text_part(parts: list[dict], cache_marker: dict) -> None:
-    """Add cache_control to the last text part in a multimodal content array."""
+def _mark_last_text_part(parts: list[dict], cache_marker: dict) -> bool:
+    """Add cache_control to the last non-empty text part in a multimodal content array."""
     for part in reversed(parts):
-        if part.get("type") == "text":
+        if isinstance(part, dict) and part.get("type") == "text" and (part.get("text") or "").strip():
             part["cache_control"] = cache_marker
-            return
+            return True
+    return False
 
 
 def _inject_cache_control(messages: list[dict]) -> list[dict]:
-    """Add cache_control to the last user/system message for Anthropic prompt caching.
+    """Add cache_control to the system message and last non-empty prior message.
 
     Anthropic caches everything up to and including the marked message.
-    We mark the second-to-last message (last context before the new user turn)
-    so that conversation history gets cached across turns.
+    Walk backward from the second-to-last message so empty-content assistant
+    tool-call turns never receive an invalid cache_control breakpoint.
     """
     msgs = deepcopy(messages)
-
-    # Find the last two user/system messages to mark as cache breakpoints
-    # - Mark the system prompt (if any) so it's always cached
-    # - Mark the second-to-last message so prior conversation history is cached
     cache_marker = {"type": "ephemeral"}
 
-    # Mark system message if present
+    # Mark system message if present and non-empty
     if msgs and msgs[0]["role"] == "system":
-        content = msgs[0]["content"]
-        if isinstance(content, str):
+        content = msgs[0].get("content")
+        if isinstance(content, str) and content.strip():
             msgs[0]["content"] = [{"type": "text", "text": content, "cache_control": cache_marker}]
         elif isinstance(content, list):
             _mark_last_text_part(content, cache_marker)
 
-    # Mark the second-to-last message (prior context) if we have 3+ messages
+    # Mark the latest prior message with non-empty text content (skipping tool rows and empty text)
     if len(msgs) >= 3:
-        target = msgs[-2]
-        content = target.get("content")
-        if isinstance(content, str):
-            target["content"] = [{"type": "text", "text": content, "cache_control": cache_marker}]
-        elif isinstance(content, list):
-            _mark_last_text_part(content, cache_marker)
+        for idx in range(len(msgs) - 2, 0, -1):
+            target = msgs[idx]
+            if target.get("role") == "tool":
+                continue
+            content = target.get("content")
+            if isinstance(content, str):
+                if content.strip():
+                    target["content"] = [{"type": "text", "text": content, "cache_control": cache_marker}]
+                    break
+            elif isinstance(content, list):
+                if _mark_last_text_part(content, cache_marker):
+                    break
 
     return msgs
 
@@ -92,6 +95,7 @@ def build_request_body(
     max_tokens: int | None = None,
     stream: bool = True,
     tools: list[dict] | None = None,
+    tool_choice: str | dict | None = None,
 ) -> dict:
     # Auto-inject cache_control for Anthropic models
     if _should_add_cache_control(model):
@@ -106,6 +110,8 @@ def build_request_body(
     }
     if tools:
         body["tools"] = tools
+        if tool_choice is not None:
+            body["tool_choice"] = tool_choice
 
     return body
 
@@ -117,6 +123,7 @@ async def stream_completion(
     temperature: float = 0.7,
     max_tokens: int | None = None,
     tools: list[dict] | None = None,
+    tool_choice: str | dict | None = None,
     context_length: int = 0,
 ) -> AsyncIterator[StreamChunk]:
     """Stream chat completion from OpenRouter. Yields StreamChunk objects."""
@@ -127,7 +134,15 @@ async def stream_completion(
         return
 
     resolved_max = max_tokens or DEFAULT_MAX_TOKENS
-    body = build_request_body(model, messages, temperature, resolved_max, stream=True, tools=tools)
+    body = build_request_body(
+        model,
+        messages,
+        temperature,
+        resolved_max,
+        stream=True,
+        tools=tools,
+        tool_choice=tool_choice,
+    )
     headers = _build_headers(key)
 
     generation_id = ""
@@ -214,15 +229,20 @@ async def stream_completion(
                         tc_deltas = delta.get("tool_calls")
                         parsed_tcs = None
                         if tc_deltas:
-                            parsed_tcs = [
-                                ToolCallDelta(
-                                    index=tc.get("index", 0),
-                                    id=tc.get("id", ""),
-                                    function_name=tc.get("function", {}).get("name", ""),
-                                    function_arguments=tc.get("function", {}).get("arguments", ""),
+                            parsed_tcs = []
+                            for tc in tc_deltas:
+                                if not isinstance(tc, dict):
+                                    continue
+                                fn = tc.get("function") or {}
+                                idx = tc.get("index")
+                                parsed_tcs.append(
+                                    ToolCallDelta(
+                                        index=idx if idx is not None else 0,
+                                        id=tc.get("id") or "",
+                                        function_name=fn.get("name") or "",
+                                        function_arguments=fn.get("arguments") or "",
+                                    )
                                 )
-                                for tc in tc_deltas
-                            ]
 
                         if content or reasoning or finish or parsed_tcs:
                             yield StreamChunk(

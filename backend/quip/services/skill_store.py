@@ -92,7 +92,7 @@ def list_skill_index(enabled_filter: set[str] | None = None) -> str:
         skill = _skills_cache[name]
         if skill.is_internal or not skill.enabled:
             continue
-        if enabled_filter and name not in enabled_filter:
+        if enabled_filter is not None and name not in enabled_filter:
             continue
         lines.append(f"- `{name}` — {skill.description}")
     return "\n".join(lines)
@@ -156,7 +156,8 @@ def build_enabled_skills(*, search_mode: bool = False, search_enabled: bool, san
     Single pass over `_skills_cache` — earlier versions iterated 4-5 times.
     """
     if search_mode:
-        return {"fast_search"} if search_enabled and _skills_cache.get("fast_search") else set()
+        fast = _skills_cache.get("fast_search")
+        return {"fast_search"} if search_enabled and fast and fast.enabled else set()
 
     enabled: set[str] = set()
     for sid, sk in _skills_cache.items():
@@ -175,6 +176,8 @@ def build_enabled_skills(*, search_mode: bool = False, search_enabled: bool, san
             if sandbox_available:
                 enabled.add(sid)
         elif sid in ("image_generation", "music_generation"):
+            enabled.add(sid)
+        elif cat == "tool" and not getattr(sk, "is_builtin", False):
             enabled.add(sid)
     return enabled
 
@@ -198,14 +201,16 @@ def build_tools_for_api(
     music = _skills_cache.get("music_generation")
     if music and music.enabled:
         tools.append(music_tool)
+    ws = _skills_cache.get("web_search")
+    web_search_available = search_enabled and bool(ws and ws.enabled)
     if search_mode:
-        if search_enabled:
+        if web_search_available:
             tools.extend(search_tools)
     else:
         sb = _skills_cache.get("sandbox")
         if sb and sb.enabled and sandbox_available:
             tools.extend(sandbox_tools)
-        if search_enabled:
+        if web_search_available:
             tools.extend(search_tools)
     return tools
 

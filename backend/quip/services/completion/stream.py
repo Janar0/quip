@@ -15,6 +15,18 @@ from quip.services.tools import accumulate_tool_calls
 
 logger = logging.getLogger(__name__)
 _SEARCH_TOOL_LIMITS = {"web_search": 5, "read_url": 2}
+_MAX_TOOL_RESULT_CHARS = 24_000
+_TOOL_HEAD_CHARS = 18_000
+_TOOL_TAIL_CHARS = 5_000
+
+
+def _cap_tool_content(content: str) -> str:
+    """Keep intra-turn tool results bounded while preserving head and tail context."""
+    if len(content) <= _MAX_TOOL_RESULT_CHARS:
+        return content
+    omitted = len(content) - (_TOOL_HEAD_CHARS + _TOOL_TAIL_CHARS)
+    marker = f"\n...[truncated {omitted} chars]...\n"
+    return content[:_TOOL_HEAD_CHARS] + marker + content[-_TOOL_TAIL_CHARS:]
 
 
 class StreamOrchestrator:
@@ -64,7 +76,7 @@ class StreamOrchestrator:
         remaining = {"web_search": searches_used < 5, "read_url": reads_used < 2}
         return [tool for tool in tools if remaining.get((tool.get("function") or {}).get("name"), True)]
 
-    def _call_provider(self, tools: list[dict]):
+    def _call_provider(self, tools: list[dict], tool_choice: str | dict | None = None):
         if self.model.startswith("ollama/"):
             return ollama.stream_completion(
                 messages=self.messages,
@@ -79,14 +91,19 @@ class StreamOrchestrator:
             model=self.model,
             api_key=self.api_key,
             tools=tools,
+            tool_choice=tool_choice,
             context_length=self.context_length,
             max_tokens=self.max_tokens,
         )
 
-    async def _stream_chunks(self, tools: list[dict]) -> AsyncGenerator[str | tuple, None]:
+    async def _stream_chunks(
+        self, tools: list[dict], tool_choice: str | dict | None = None
+    ) -> AsyncGenerator[str | tuple, None]:
         """Stream one round of provider response. Yields SSE strings or (event, data) tuples."""
         coalescer = TextCoalescer()
-        stream = self._call_provider(tools)
+        stream = (
+            self._call_provider(tools) if tool_choice is None else self._call_provider(tools, tool_choice=tool_choice)
+        )
 
         async for chunk in stream:
             if chunk.error:
@@ -146,14 +163,41 @@ class StreamOrchestrator:
 
         for round_num in range(max_rounds):
             final_round = round_num == max_rounds - 1 or force_synthesis
-            tools = [] if final_round else self._build_tools()
+            has_tool_history = any(m.get("role") == "tool" or m.get("tool_calls") for m in self.messages)
+            tool_choice: str | dict | None = None
+            if final_round:
+                if has_tool_history:
+                    if self.model.startswith("ollama/"):
+                        tools = []
+                        self.messages.append(
+                            {
+                                "role": "user",
+                                "content": "Do not call any more tools. Provide the final answer now based on the tool results above.",
+                            }
+                        )
+                    else:
+                        tools = self._build_tools()
+                        if tools:
+                            tool_choice = "none"
+                else:
+                    tools = []
+            else:
+                tools = self._build_tools()
             if self.search_mode and not final_round:
                 tools = self._filter_search_tools(tools, searches_used, reads_used)
             accumulated_tool_calls = []
+            round_content = ""
             round_finish_reason: str | None = None
 
-            async for item in self._stream_chunks(tools):
+            async for item in self._stream_chunks(tools, tool_choice=tool_choice):
                 if isinstance(item, str):
+                    if item.startswith("event: content\n"):
+                        data_line = next((ln[6:] for ln in item.splitlines() if ln.startswith("data: ")), "")
+                        if data_line:
+                            try:
+                                round_content += json.loads(data_line).get("text", "")
+                            except json.JSONDecodeError:
+                                pass
                     yield item
                     continue
 
@@ -242,6 +286,8 @@ class StreamOrchestrator:
 
             # Build assistant API message with tool_calls
             assistant_api_msg: dict = {"role": "assistant"}
+            if round_content:
+                assistant_api_msg["content"] = round_content
             assistant_api_msg["tool_calls"] = [
                 {
                     "id": tc.id,
@@ -301,20 +347,50 @@ class StreamOrchestrator:
             results_by_index.update(zip(allowed_indexes, executed_results))
 
             # Emit tool_results and build tool messages
+            pending_images: list[tuple[str, str]] = []
             for index, tc in enumerate(accumulated_tool_calls):
                 name, parsed, raw = results_by_index[index]
                 is_error = bool(parsed.get("error") or parsed.get("exit_code", 0) != 0)
                 status = "error" if is_error else "completed"
+                clean_raw = raw
+                if isinstance(parsed, dict) and "_attach_image_data_url" in parsed:
+                    parsed_copy = dict(parsed)
+                    data_url = parsed_copy.pop("_attach_image_data_url")
+                    if isinstance(data_url, str) and data_url.startswith("data:"):
+                        page = parsed_copy.get("page")
+                        label = f"{parsed_copy.get('ref') or name}" + (f" (page {page})" if page is not None else "")
+                        pending_images.append((label, data_url))
+                    clean_raw = json.dumps(parsed_copy)
                 yield sse_event(
                     "tool_result",
                     {
                         "id": tc.id,
                         "name": name,
-                        "result": raw,
+                        "result": clean_raw,
                         "status": status,
                     },
                 )
-                self.messages.append({"role": "tool", "tool_call_id": tc.id, "content": raw})
+                self.messages.append({"role": "tool", "tool_call_id": tc.id, "content": _cap_tool_content(clean_raw)})
+
+            if pending_images:
+                labels = ", ".join(label for label, _ in pending_images)
+                if self.model.startswith("ollama/"):
+                    images_b64 = [data_url.split(",", 1)[1] for _, data_url in pending_images if "," in data_url]
+                    if images_b64:
+                        self.messages.append(
+                            {
+                                "role": "user",
+                                "content": f"Attached image(s) from tool results: {labels}",
+                                "images": images_b64,
+                            }
+                        )
+                else:
+                    content_parts: list[dict] = [
+                        {"type": "text", "text": f"Attached image(s) from tool results: {labels}"}
+                    ]
+                    for _, data_url in pending_images:
+                        content_parts.append({"type": "image_url", "image_url": {"url": data_url}})
+                    self.messages.append({"role": "user", "content": content_parts})
 
             force_synthesis = self.search_mode and searches_used >= 5 and reads_used >= 2
 

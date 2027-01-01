@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import AsyncIterator
+from copy import deepcopy
+from uuid import uuid4
 
 import httpx
 
@@ -9,6 +11,32 @@ from quip.providers.types import StreamChunk, ToolCallDelta, UsageInfo
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MAX_TOKENS = 16384
+
+
+def _normalize_messages_for_ollama(messages: list[dict]) -> list[dict]:
+    """Clone messages and parse any JSON-string tool_call arguments into dicts."""
+    normalized: list[dict] = []
+    for msg in messages:
+        cloned = deepcopy(msg)
+        tool_calls = cloned.get("tool_calls")
+        if isinstance(tool_calls, list):
+            for tc in tool_calls:
+                if not isinstance(tc, dict):
+                    continue
+                fn = tc.get("function")
+                if not isinstance(fn, dict):
+                    continue
+                raw_args = fn.get("arguments")
+                if isinstance(raw_args, str):
+                    try:
+                        parsed = json.loads(raw_args) if raw_args else {}
+                    except (json.JSONDecodeError, TypeError):
+                        parsed = {}
+                    fn["arguments"] = parsed if isinstance(parsed, dict) else {}
+                elif not isinstance(raw_args, dict):
+                    fn["arguments"] = {}
+        normalized.append(cloned)
+    return normalized
 
 
 async def stream_completion(
@@ -24,7 +52,7 @@ async def stream_completion(
 
     body: dict = {
         "model": model,
-        "messages": messages,
+        "messages": _normalize_messages_for_ollama(messages),
         "stream": True,
         "options": {"temperature": temperature, "num_predict": max_tokens or DEFAULT_MAX_TOKENS},
     }
@@ -61,27 +89,39 @@ async def stream_completion(
                         yield StreamChunk(error=chunk["error"])
                         return
 
-                    msg = chunk.get("message", {})
-                    content = msg.get("content", "")
+                    msg = chunk.get("message") or {}
+                    content = msg.get("content") or ""
+                    reasoning = msg.get("thinking") or ""
                     done = chunk.get("done", False)
 
                     # Parse tool calls from Ollama response
                     tc_list = msg.get("tool_calls")
                     parsed_tcs = None
                     if tc_list:
-                        parsed_tcs = [
-                            ToolCallDelta(
-                                index=i,
-                                id=f"ollama-tc-{i}",
-                                function_name=tc.get("function", {}).get("name", ""),
-                                function_arguments=json.dumps(tc.get("function", {}).get("arguments", {})),
+                        parsed_tcs = []
+                        for i, tc in enumerate(tc_list):
+                            if not isinstance(tc, dict):
+                                continue
+                            fn = tc.get("function") or {}
+                            raw_args = fn.get("arguments")
+                            args_str = (
+                                raw_args
+                                if isinstance(raw_args, str)
+                                else json.dumps(raw_args if raw_args is not None else {})
                             )
-                            for i, tc in enumerate(tc_list)
-                        ]
+                            parsed_tcs.append(
+                                ToolCallDelta(
+                                    index=i,
+                                    id=f"ollama-tc-{uuid4().hex[:12]}",
+                                    function_name=fn.get("name") or "",
+                                    function_arguments=args_str,
+                                )
+                            )
 
-                    if content or parsed_tcs:
+                    if content or reasoning or parsed_tcs:
                         yield StreamChunk(
                             content=content,
+                            reasoning=reasoning,
                             model=model,
                             provider="ollama",
                             tool_calls=parsed_tcs,

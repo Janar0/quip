@@ -25,7 +25,7 @@ GET_DOCUMENT_IMAGE_TOOL = {
     "function": {
         "name": "get_document_image",
         "description": (
-            "Fetch the base64 data URL of an image referenced in retrieved document context "
+            "Fetch and visually attach an image referenced in retrieved document context "
             "(e.g. when a chunk contains `[image: img_3]`). Use when visual content is needed "
             "beyond the OCR/extracted text."
         ),
@@ -381,11 +381,14 @@ async def execute_tool_call(
     try:
         # Skill registry lookup — returns full skill body as tool result
         if tool_name == "load_skill":
+            from quip.core.config import get_bool_setting
             from quip.services.skill_store import get_skill
 
             name = args.get("name", "").strip()
             if not name:
                 return json.dumps({"error": "missing skill name"})
+            if name in ("web_search", "fast_search") and not get_bool_setting("search_enabled", False):
+                return json.dumps({"error": "web search is disabled"})
             if loaded_skills is not None and name in loaded_skills:
                 return json.dumps(
                     {
@@ -414,7 +417,7 @@ async def execute_tool_call(
             from sqlalchemy import select as _select
 
             from quip.models.file import DocumentImage, File
-            from quip.routers.files import UPLOAD_DIR
+            from quip.routers.files import UPLOAD_DIR, _normalize_image
 
             ref = (args.get("ref") or "").strip()
             file_id_raw = (args.get("file_id") or "").strip()
@@ -445,20 +448,32 @@ async def execute_tool_call(
                 blob = (UPLOAD_DIR / img.storage_path).read_bytes()
             except Exception as e:
                 return json.dumps({"error": f"read failed: {e}"})
-            data_url = f"data:{img.mime or 'image/png'};base64,{_b64.b64encode(blob).decode('ascii')}"
+            mime = img.mime or "image/png"
+            normalized = _normalize_image(blob, mime)
+            data_url = f"data:{mime};base64,{_b64.b64encode(normalized).decode('ascii')}"
             return json.dumps(
                 {
-                    "image_data_url": data_url,
+                    "status": "ok",
                     "ref": ref,
                     "file_id": file_id_raw,
                     "page": img.page,
-                    "mime": img.mime,
+                    "mime": mime,
+                    "bytes": len(normalized),
+                    "_attach_image_data_url": data_url,
                 }
             )
 
         # Search tools (no sandbox needed)
         if tool_name == "web_search":
+            from quip.core.config import get_bool_setting
             from quip.services.search import web_search
+            from quip.services.skill_store import get_skill
+
+            if not get_bool_setting("search_enabled", False):
+                return json.dumps({"error": "web search is disabled"})
+            ws_skill = get_skill("web_search")
+            if not ws_skill or not ws_skill.enabled:
+                return json.dumps({"error": "web_search skill is disabled"})
 
             query = args.get("query", "")
             response = await web_search(query)
@@ -487,66 +502,77 @@ async def execute_tool_call(
             return json.dumps({"content": content, "url": args.get("url", "")})
 
         # Sandbox tools
-        elif tool_name == "sandbox_execute":
-            result = await manager.execute(
-                sandbox,
-                chat_id,
-                code=args.get("code", ""),
-                language=args.get("language", "python"),
-            )
-            return json.dumps(
-                {
-                    "stdout": result.stdout,
-                    "stderr": result.stderr,
-                    "exit_code": result.exit_code,
-                    "files_created": result.files_created,
-                }
-            )
+        elif tool_name in SANDBOX_TOOL_NAMES:
+            from quip.services.skill_store import get_skill
 
-        elif tool_name == "sandbox_install":
-            result = await manager.install_packages(
-                sandbox,
-                packages=args.get("packages", []),
-                manager=args.get("manager", "pip"),
-                db=db,
-            )
-            return json.dumps(
-                {
-                    "stdout": result.stdout,
-                    "stderr": result.stderr,
-                    "exit_code": result.exit_code,
-                }
-            )
+            sb_skill = get_skill("sandbox")
+            if not sb_skill or not sb_skill.enabled:
+                return json.dumps({"error": "sandbox skill is disabled"})
 
-        elif tool_name == "sandbox_write_file":
-            raw_path = (args.get("path") or "").strip().lstrip("/")
-            if not raw_path:
-                return json.dumps({"error": "missing file path"})
-            content = args.get("content", "")
-            await manager.write_file(sandbox, chat_id, raw_path, content.encode())
-            return json.dumps({"status": "ok", "path": raw_path, "files_created": [raw_path]})
+            if tool_name == "sandbox_execute":
+                result = await manager.execute(
+                    sandbox,
+                    chat_id,
+                    code=args.get("code", ""),
+                    language=args.get("language", "python"),
+                )
+                return json.dumps(
+                    {
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                        "exit_code": result.exit_code,
+                        "files_created": result.files_created,
+                    }
+                )
 
-        elif tool_name == "sandbox_read_file":
-            data = await manager.read_file(sandbox, chat_id, args["path"])
-            # Try text, fall back to indicating binary
-            try:
-                text = data.decode("utf-8")
-                if len(text) > 50000:
-                    text = text[:50000] + "\n... (truncated)"
-                return json.dumps({"content": text, "path": args["path"]})
-            except UnicodeDecodeError:
-                return json.dumps({"content": f"(binary file, {len(data)} bytes)", "path": args["path"]})
+            elif tool_name == "sandbox_install":
+                result = await manager.install_packages(
+                    sandbox,
+                    packages=args.get("packages", []),
+                    manager=args.get("manager", "pip"),
+                    db=db,
+                )
+                return json.dumps(
+                    {
+                        "stdout": result.stdout,
+                        "stderr": result.stderr,
+                        "exit_code": result.exit_code,
+                    }
+                )
 
-        elif tool_name == "sandbox_list_files":
-            files = await manager.list_files(sandbox, chat_id, args.get("path", "."))
-            return json.dumps(
-                {"files": [{"name": f.name, "path": f.path, "size": f.size, "is_dir": f.is_dir} for f in files]}
-            )
+            elif tool_name == "sandbox_write_file":
+                raw_path = (args.get("path") or "").strip().lstrip("/")
+                if not raw_path:
+                    return json.dumps({"error": "missing file path"})
+                content = args.get("content", "")
+                await manager.write_file(sandbox, chat_id, raw_path, content.encode())
+                return json.dumps({"status": "ok", "path": raw_path, "files_created": [raw_path]})
+
+            elif tool_name == "sandbox_read_file":
+                data = await manager.read_file(sandbox, chat_id, args["path"])
+                # Try text, fall back to indicating binary
+                try:
+                    text = data.decode("utf-8")
+                    if len(text) > 50000:
+                        text = text[:50000] + "\n... (truncated)"
+                    return json.dumps({"content": text, "path": args["path"]})
+                except UnicodeDecodeError:
+                    return json.dumps({"content": f"(binary file, {len(data)} bytes)", "path": args["path"]})
+
+            elif tool_name == "sandbox_list_files":
+                files = await manager.list_files(sandbox, chat_id, args.get("path", "."))
+                return json.dumps(
+                    {"files": [{"name": f.name, "path": f.path, "size": f.size, "is_dir": f.is_dir} for f in files]}
+                )
 
         elif tool_name == "generate_image":
             from quip.core.config import get_setting
             from quip.services.image_gen import generate_image
-            from quip.services.skill_store import get_skill_setting
+            from quip.services.skill_store import get_skill, get_skill_setting
+
+            img_skill = get_skill("image_generation")
+            if not img_skill or not img_skill.enabled:
+                return json.dumps({"error": "image_generation skill is disabled"})
 
             model = get_skill_setting("image_generation", "model", "") or "google/gemini-2.0-flash-exp:free"
             api_key = get_setting("openrouter_api_key", "")
@@ -567,6 +593,11 @@ async def execute_tool_call(
         elif tool_name == "generate_music":
             from quip.core.config import get_setting
             from quip.services.music_gen import generate_music
+            from quip.services.skill_store import get_skill
+
+            music_skill = get_skill("music_generation")
+            if not music_skill or not music_skill.enabled:
+                return json.dumps({"error": "music_generation skill is disabled"})
 
             api_key = get_setting("openrouter_api_key", "")
             result = await generate_music(

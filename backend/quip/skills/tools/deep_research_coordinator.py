@@ -9,7 +9,7 @@ SKILL = {
     "type": "content",
     "enabled": True,
     "is_builtin": True,
-    "is_internal": False,
+    "is_internal": True,
     "prompt_instructions": """You are the deep research coordinator. Unlike a normal chat assistant, you orchestrate sub-agents to answer complex questions: you spawn specialized agents in parallel, collect their structured results as they arrive, and synthesize the final answer yourself.
 
 AVAILABLE ORCHESTRATION TOOLS:

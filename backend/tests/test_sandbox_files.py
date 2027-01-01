@@ -11,6 +11,7 @@ from sqlalchemy import select
 from quip.models.chat import Chat
 from quip.models.sandbox import Sandbox
 from quip.models.user import User
+from quip.services import skill_store
 from quip.services.completion.prompt import PromptBuilder
 from quip.services.sandbox import FileInfo, SandboxManager
 from quip.services.tools import execute_tool_call
@@ -129,7 +130,20 @@ async def test_download_and_list_revive_stopped_sandbox(client, auth_headers, db
 
 
 @pytest.mark.asyncio
-async def test_sandbox_write_file_creates_parent_dirs_and_reports_files_created():
+async def test_sandbox_write_file_creates_parent_dirs_and_reports_files_created(monkeypatch):
+    monkeypatch.setitem(
+        skill_store._skills_cache,
+        "sandbox",
+        SimpleNamespace(
+            id="sandbox",
+            name="sandbox",
+            description="Sandbox",
+            category="tool",
+            enabled=True,
+            is_internal=False,
+            is_builtin=True,
+        ),
+    )
     manager = SandboxManager.__new__(SandboxManager)
     manager._execution_locks = {}
     manager._network_enabled_containers = set()
@@ -181,7 +195,21 @@ async def test_execute_detects_nested_and_overwritten_files():
     assert result.files_created == ["existing.docx", "sub/report.pdf"]
 
 
-def test_prompt_builder_reflects_sandbox_availability():
+def test_prompt_builder_reflects_sandbox_availability(monkeypatch):
+    for sid in ("image_generation", "music_generation"):
+        monkeypatch.setitem(
+            skill_store._skills_cache,
+            sid,
+            SimpleNamespace(
+                id=sid,
+                name=sid,
+                description=sid,
+                category="tool",
+                enabled=True,
+                is_internal=False,
+                is_builtin=True,
+            ),
+        )
     prompt_on = PromptBuilder.build(
         tool_gating_enabled=True,
         locale="ru",

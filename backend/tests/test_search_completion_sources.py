@@ -4,13 +4,32 @@ import base64
 import json
 import socket
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from quip.core.config import set_setting
 from quip.providers.openrouter import StreamChunk, ToolCallDelta, UsageInfo
+from quip.services import skill_store
 from quip.services.search import SearchResponse, SearchResult
+
+
+@pytest.fixture(autouse=True)
+def _enable_web_search_skill(monkeypatch):
+    monkeypatch.setitem(
+        skill_store._skills_cache,
+        "web_search",
+        SimpleNamespace(
+            id="web_search",
+            name="web_search",
+            description="Search the web",
+            category="tool",
+            enabled=True,
+            is_internal=False,
+            is_builtin=True,
+        ),
+    )
 
 
 def _configure_search_completion():
@@ -68,11 +87,13 @@ async def test_search_mode_caps_tool_calls_and_persists_deduplicated_retrieved_s
     )
     provider_calls = 0
     provider_tools = []
+    provider_tool_choices = []
 
     async def mock_stream(**kwargs):
         nonlocal provider_calls
         provider_calls += 1
         provider_tools.append(kwargs.get("tools") or [])
+        provider_tool_choices.append(kwargs.get("tool_choice"))
         if provider_calls == 1:
             yield StreamChunk(
                 tool_calls=[
@@ -151,7 +172,8 @@ async def test_search_mode_caps_tool_calls_and_persists_deduplicated_retrieved_s
 
     assert response.status_code == 200
     assert provider_calls == 2
-    assert provider_tools[1] == []
+    assert provider_tools[1]
+    assert provider_tool_choices[1] == "none"
     assert mock_search.await_count == 5
     assert mock_page_read.await_count == 2
 

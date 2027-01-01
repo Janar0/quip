@@ -106,6 +106,88 @@ async def _load_attachments(
     ]
 
 
+def _short_text(value: object, limit: int = 140) -> str:
+    text = str(value).strip().replace("\n", " ")
+    if len(text) <= limit:
+        return text
+    return text[: limit - 3] + "..."
+
+
+def format_tool_history_summary(tool_calls: list[dict], max_chars: int = 1500) -> str:
+    """Build a compact cross-turn summary of tool executions for provider history."""
+    if not tool_calls or max_chars <= 0:
+        return ""
+    gen_urls: list[str] = []
+    lines: list[str] = []
+    for tc in tool_calls:
+        if not isinstance(tc, dict):
+            continue
+        name = tc.get("name") or "tool"
+        status = tc.get("status") or ""
+        result = tc.get("result")
+        if name == "generate_image" and isinstance(result, dict):
+            urls = result.get("urls") or []
+            if isinstance(urls, list):
+                gen_urls.extend(str(u) for u in urls if u)
+            if not urls and result.get("url"):
+                gen_urls.append(str(result["url"]))
+            if not result.get("error"):
+                continue
+        details: list[str] = []
+        if isinstance(result, dict):
+            files_created = result.get("files_created")
+            if isinstance(files_created, list) and files_created:
+                details.append("files_created=" + ", ".join(str(f) for f in files_created[:10]))
+            path = result.get("path")
+            if path and not (isinstance(files_created, list) and path in files_created):
+                details.append(f"path={_short_text(path, 80)}")
+            exit_code = result.get("exit_code")
+            if exit_code is not None and exit_code != 0:
+                details.append(f"exit_code={exit_code}")
+            error = result.get("error")
+            if error:
+                details.append(f"error={_short_text(error, 160)}")
+            stdout = result.get("stdout")
+            if stdout:
+                details.append(f"stdout={_short_text(stdout, 140)}")
+            stderr = result.get("stderr")
+            if stderr and (exit_code not in (None, 0) or not stdout):
+                details.append(f"stderr={_short_text(stderr, 120)}")
+            results = result.get("results")
+            if isinstance(results, list):
+                details.append(f"results={len(results)}")
+            url = result.get("url")
+            if url and name != "generate_image":
+                details.append(f"url={_short_text(url, 120)}")
+            skill = result.get("skill")
+            if skill:
+                details.append(f"skill={_short_text(skill, 60)}")
+            template = result.get("template")
+            if template:
+                details.append(f"widget={_short_text(template, 60)}")
+            ref = result.get("ref")
+            if ref:
+                page = result.get("page")
+                details.append(f"ref={_short_text(ref, 40)}" + (f" page={page}" if page is not None else ""))
+        elif isinstance(result, str) and result.strip():
+            details.append(_short_text(result, 140))
+
+        header = f"{name} ({status})" if status else name
+        lines.append(f"- {header}: {'; '.join(details)}" if details else f"- {header}")
+
+    parts: list[str] = []
+    if gen_urls:
+        parts.append("[Generated image URLs: " + ", ".join(gen_urls) + "]")
+    if lines:
+        parts.append("[Tools used:\n" + "\n".join(lines) + "\n]")
+    summary = "\n".join(parts)
+    if len(summary) <= max_chars:
+        return summary
+    if max_chars <= 4:
+        return summary[:max_chars]
+    return summary[: max_chars - 4] + "...]"
+
+
 async def _build_history_dicts(
     messages: list[Message],
     file_path_map: dict[str, str],
@@ -115,26 +197,25 @@ async def _build_history_dicts(
     history = []
     inlined_doc_file_ids: set[str] = set()
     for m in messages:
-        if not m.content:
+        if m.role == "tool":
             continue
-        msg_dict = {"role": m.role, "content": m.content}
         msg_attachments = (m.meta or {}).get("attachments", [])
+        has_tool_calls = m.role == "assistant" and bool(m.tool_calls)
+        if not m.content and not msg_attachments and not has_tool_calls:
+            continue
+        msg_dict = {"role": m.role, "content": m.content or ""}
         if msg_attachments:
             enriched = [{**a, "storage_path": file_path_map.get(a.get("file_id", ""), "")} for a in msg_attachments]
             msg_dict, doc_ids = await build_multimodal_message(msg_dict, enriched, is_ollama, db=db)
             inlined_doc_file_ids.update(doc_ids)
-        if m.role == "assistant" and m.tool_calls:
-            gen_urls: list[str] = []
-            for tc in m.tool_calls:
-                if tc.get("name") == "generate_image":
-                    result = tc.get("result")
-                    if isinstance(result, dict):
-                        gen_urls.extend(result.get("urls", []))
-                        if not gen_urls and result.get("url"):
-                            gen_urls.append(result["url"])
-            if gen_urls:
-                url_note = "\n[Generated image URLs: " + ", ".join(gen_urls) + "]"
-                msg_dict["content"] = (msg_dict.get("content") or "") + url_note
+        if has_tool_calls:
+            summary = format_tool_history_summary(m.tool_calls)
+            if summary:
+                existing = msg_dict.get("content")
+                if isinstance(existing, str):
+                    msg_dict["content"] = f"{existing}\n{summary}" if existing else summary
+                elif isinstance(existing, list):
+                    msg_dict["content"] = [*existing, {"type": "text", "text": summary}]
         history.append(msg_dict)
     return history, inlined_doc_file_ids
 
@@ -347,7 +428,7 @@ async def prepare_prompt(
         raise HTTPException(status_code=400, detail=detail)
     history, inlined_doc_file_ids = await _build_history_dicts(chain, file_path_map, is_ollama, db)
     search_enabled = get_bool_setting("search_enabled", False)
-    tool_gating_enabled = get_bool_setting("tool_gating_enabled", True)
+    tool_gating_enabled = get_bool_setting("tool_gating_enabled", False)
     locale, location = PromptBuilder.resolve_runtime_context(request, user)
     system_prompt = PromptBuilder.build(
         tool_gating_enabled=tool_gating_enabled,

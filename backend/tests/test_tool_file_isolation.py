@@ -160,4 +160,6 @@ async def test_document_image_tool_requires_file_owner(db_session, tmp_upload_di
     )
 
     assert json.loads(denied_raw)["error"] == "image not found: img_1"
-    assert json.loads(allowed_raw)["image_data_url"].startswith("data:image/png;base64,")
+    allowed = json.loads(allowed_raw)
+    assert "image_data_url" not in allowed
+    assert allowed["_attach_image_data_url"].startswith("data:image/png;base64,")

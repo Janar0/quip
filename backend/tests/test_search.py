@@ -8,8 +8,27 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from quip.core.config import set_setting
+from quip.services import skill_store
 from quip.services.scraper import read_url
 from quip.services.search import SearchResponse, SearchResult, web_search
+
+
+def _enable_web_search(monkeypatch):
+    set_setting("search_enabled", "true")
+    monkeypatch.setitem(
+        skill_store._skills_cache,
+        "web_search",
+        SimpleNamespace(
+            id="web_search",
+            name="web_search",
+            description="Search the web",
+            category="tool",
+            enabled=True,
+            is_internal=False,
+            is_builtin=True,
+        ),
+    )
+
 
 # ── Search provider tests ─────────────────────────────────────────────
 
@@ -183,9 +202,11 @@ async def test_read_url_double_failure_is_reported_as_tool_error():
 
 
 @pytest.mark.asyncio
-async def test_search_tool_execution():
+async def test_search_tool_execution(monkeypatch):
     """execute_tool_call dispatches web_search correctly."""
     from quip.services.tools import execute_tool_call
+
+    _enable_web_search(monkeypatch)
 
     mock_results = [
         SearchResult(title="Result", url="https://example.com", snippet="A snippet", content="Full content")
@@ -325,9 +346,11 @@ async def test_searxng_text_failure_is_not_reported_as_empty_success():
 
 
 @pytest.mark.asyncio
-async def test_search_tool_execution_keeps_failure_metadata():
+async def test_search_tool_execution_keeps_failure_metadata(monkeypatch):
     """The model and search progress UI need explicit failure metadata."""
     from quip.services.tools import execute_tool_call
+
+    _enable_web_search(monkeypatch)
 
     search_response = SimpleNamespace(
         status="error",
@@ -346,9 +369,11 @@ async def test_search_tool_execution_keeps_failure_metadata():
 
 
 @pytest.mark.asyncio
-async def test_search_tool_execution_does_not_emit_fake_empty_source():
+async def test_search_tool_execution_does_not_emit_fake_empty_source(monkeypatch):
     """An empty search should expose an honest status without a fake source row."""
     from quip.services.tools import execute_tool_call
+
+    _enable_web_search(monkeypatch)
 
     search_response = SimpleNamespace(
         status="no_results",
@@ -398,12 +423,12 @@ def test_search_disabled_omits_search_tool_and_disclaims_web_retrieval():
 
 
 @pytest.mark.asyncio
-async def test_completion_with_search(client, auth_headers):
+async def test_completion_with_search(client, auth_headers, monkeypatch):
     """Search tools appear in provider call when search_enabled=true."""
     from quip.providers.openrouter import StreamChunk, ToolCallDelta, UsageInfo
 
+    _enable_web_search(monkeypatch)
     set_setting("openrouter_api_key", "test-key")
-    set_setting("search_enabled", "true")
     set_setting("search_provider", "tavily")
     set_setting("rag_enabled", "false")
     set_setting("artifacts_enabled", "false")
@@ -449,7 +474,7 @@ async def test_completion_with_search(client, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_fast_search_completes_five_mocked_queries_and_persists_sources(client, auth_headers):
+async def test_fast_search_completes_five_mocked_queries_and_persists_sources(client, auth_headers, monkeypatch):
     """The search-mode request, tool loop, final answer, and saved results stay connected."""
     from contextlib import asynccontextmanager
 
@@ -457,8 +482,8 @@ async def test_fast_search_completes_five_mocked_queries_and_persists_sources(cl
     from quip.main import app
     from quip.providers.openrouter import StreamChunk, ToolCallDelta, UsageInfo
 
+    _enable_web_search(monkeypatch)
     set_setting("openrouter_api_key", "test-key")
-    set_setting("search_enabled", "true")
     set_setting("search_provider", "tavily")
     set_setting("rag_enabled", "false")
     set_setting("artifacts_enabled", "false")

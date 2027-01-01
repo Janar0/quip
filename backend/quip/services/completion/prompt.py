@@ -71,15 +71,22 @@ class PromptBuilder:
                 "The `load_skill` tool is always available — use it to get detailed instructions "
                 "for any skill. "
             )
-            gated_capabilities = ["image_generation", "music_generation"]
-            if sandbox_available:
-                gated_capabilities.insert(0, "sandbox")
+            gated_capabilities = []
             if search_enabled:
-                gated_capabilities.insert(0, "web_search")
+                gated_capabilities.append("web_search")
+            if sandbox_available:
+                gated_capabilities.append("sandbox")
+            for cap in ("image_generation", "music_generation"):
+                if cap in enabled_skills:
+                    gated_capabilities.append(cap)
+            if gated_capabilities:
+                role += (
+                    f"Some capabilities ({', '.join(gated_capabilities)}) require you to call "
+                    "`load_skill` first — their tools appear only after you load the skill and "
+                    "read its instructions. "
+                )
             role += (
-                f"Some capabilities ({', '.join(gated_capabilities)}) require you to call "
-                "`load_skill` first — their tools appear only after you load the skill and "
-                "read its instructions. Artifacts, widgets, and read_url are available directly. "
+                "Artifacts, widgets, and read_url are available directly. "
                 "When the user's message contains an http/https URL, call `read_url` on it "
                 "to fetch its content before answering."
             )
