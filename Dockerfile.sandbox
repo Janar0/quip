@@ -1,15 +1,20 @@
 FROM python:3.12-slim
 
-# System tools
+# System tools and multilingual PDF rendering stack
 RUN apt-get update && apt-get install -y --no-install-recommends \
     coreutils curl git jq imagemagick pandoc nodejs npm \
+    fonts-dejavu-core fonts-liberation fonts-noto-core fontconfig \
+    libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 \
+    shared-mime-info libffi8 \
+    && fc-cache -f \
     && rm -rf /var/lib/apt/lists/*
 
 # Common Python packages (covers ~90% of use cases without install)
 RUN pip install --no-cache-dir \
     numpy pandas matplotlib seaborn plotly scipy scikit-learn sympy \
     Pillow requests beautifulsoup4 \
-    python-pptx python-docx openpyxl reportlab
+    python-pptx python-docx openpyxl reportlab \
+    weasyprint fpdf2 pypdf pymupdf pdfplumber markdown jinja2
 
 # Non-root user with no sudo
 RUN useradd -m -s /bin/bash -d /home/sandbox sandbox \

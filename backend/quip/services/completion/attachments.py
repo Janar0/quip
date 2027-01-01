@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from quip.models.chat import Chat
 from quip.models.user import User
+from quip.services.sandbox import sanitize_sandbox_filename
 
 logger = logging.getLogger(__name__)
 
@@ -43,13 +44,13 @@ async def copy_attachments_to_sandbox(
         if not storage_path:
             continue
         host_path = upload_dir / storage_path
-        dest = att.get("filename") or host_path.name
+        dest = sanitize_sandbox_filename(att.get("filename") or host_path.name)
         if dest in used_names:
             short = str(att.get("file_id", "")).replace("-", "")[:6] or "dup"
             stem, dot, ext = dest.rpartition(".")
             dest = f"{stem}_{short}.{ext}" if dot else f"{dest}_{short}"
         used_names.add(dest)
         try:
-            await sandbox_manager.copy_host_file(sandbox, chat_id, host_path, dest)
+            await sandbox_manager.copy_host_file(sandbox, chat_id, host_path, f"uploads/{dest}")
         except Exception as e:
-            logger.warning("copy_host_file failed for %s: %s", dest, e)
+            logger.warning("copy_host_file failed for uploads/%s: %s", dest, e)

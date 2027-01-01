@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 
 SANDBOX_IMAGE = "quip-sandbox:latest"
 INSTALL_NETWORK = "quip-install-net"
+INSTALL_TIMEOUT_SECONDS = 180
+MAX_COPY_BYTES = 100 * 1024 * 1024
 
 # Host path for sandbox workspace persistence (bind-mounted into app container at /app/data/sandbox)
 # This path is used as the bind-mount source when creating sandbox containers via Docker API.
@@ -60,6 +62,24 @@ class FileInfo:
     path: str = ""
     size: int = 0
     is_dir: bool = False
+
+
+def sanitize_sandbox_filename(name: str) -> str:
+    """Return a single safe filename preserving Unicode (e.g. Cyrillic) characters."""
+    cleaned = "".join(ch for ch in (name or "") if ord(ch) >= 32 and ord(ch) != 127)
+    cleaned = posixpath.basename(cleaned.replace("\\", "/")).strip()
+    if not cleaned or cleaned in {".", ".."}:
+        return "file"
+    cleaned = cleaned.replace("..", "_").replace("/", "_").replace("\\", "_").strip(" .")
+    if not cleaned:
+        return "file"
+    if len(cleaned) > 200:
+        stem, dot, ext = cleaned.rpartition(".")
+        if dot and len(ext) <= 20:
+            cleaned = f"{stem[: 200 - len(ext) - 1]}.{ext}"
+        else:
+            cleaned = cleaned[:200]
+    return cleaned
 
 
 def _validate_path(chat_id: str, path: str) -> str:
@@ -239,21 +259,27 @@ class SandboxManager:
 
     def _create_container(self, name: str, host_workspace_dir: str, image_tag: str | None) -> str:
         """Create and start a Docker container with a bind-mounted workspace (sync, run in thread)."""
+        from quip.services.skill_store import get_skill_setting
+
+        mem_limit = get_skill_setting("sandbox", "memory_limit", None) or get_setting("sandbox_memory_limit", "1g")
+        cpu_limit = float(get_skill_setting("sandbox", "cpu_limit", None) or get_setting("sandbox_cpu_limit", "2.0"))
+
         if self.executor_url:
             user_key = name.removeprefix("quip-sandbox-")
             response = self._remote_request(
                 "POST",
                 "/v1/container/ensure",
-                json={"name": name, "user_key": user_key},
+                json={
+                    "name": name,
+                    "user_key": user_key,
+                    "memory_limit": str(mem_limit) if mem_limit is not None else None,
+                    "cpu_limit": cpu_limit,
+                },
                 timeout=30,
             )
             return response.json()["container_id"]
 
         image = image_tag or SANDBOX_IMAGE
-        from quip.services.skill_store import get_skill_setting
-
-        mem_limit = get_skill_setting("sandbox", "memory_limit", None) or get_setting("sandbox_memory_limit", "512m")
-        cpu_limit = float(get_skill_setting("sandbox", "cpu_limit", None) or get_setting("sandbox_cpu_limit", "1.0"))
 
         # Remove old container if exists
         try:
@@ -271,7 +297,7 @@ class SandboxManager:
             cpu_quota=int(cpu_limit * 100000),
             pids_limit=256,
             read_only=True,
-            tmpfs={"/tmp": "size=100m"},
+            tmpfs={"/tmp": "rw,nosuid,size=512m"},
             security_opt=["no-new-privileges"],
             cap_drop=["ALL"],
             network_mode="none",
@@ -365,15 +391,16 @@ class SandboxManager:
         chat_id: str,
         code: str,
         language: str,
-        timeout: int = 30,
+        timeout: int | None = None,
     ) -> ExecutionResult:
         """Execute code in the sandbox, within the chat's directory."""
         from quip.services.skill_store import get_skill_setting
 
-        max_timeout = int(
-            get_skill_setting("sandbox", "exec_timeout", None) or get_setting("sandbox_exec_timeout", "30")
+        configured_timeout = int(
+            get_skill_setting("sandbox", "exec_timeout", None) or get_setting("sandbox_exec_timeout", "120")
         )
-        timeout = max(1, min(timeout, max_timeout))
+        max_timeout = max(1, min(configured_timeout, 300))
+        resolved_timeout = max_timeout if timeout is None else max(1, min(int(timeout), max_timeout))
         workdir = f"/workspace/{chat_id}"
 
         ext = {"python": "py", "javascript": "js", "bash": "sh"}.get(language, "py")
@@ -390,7 +417,7 @@ class SandboxManager:
                     "bash": f"bash {shlex.quote(script_path)}",
                 }
                 cmd = cmd_map.get(language, f"python {shlex.quote(script_path)}")
-                result = await self._exec(sandbox, cmd, workdir=workdir, timeout=timeout)
+                result = await self._exec(sandbox, cmd, workdir=workdir, timeout=resolved_timeout)
                 after = await self._list_raw(sandbox, workdir)
             finally:
                 await self._exec(sandbox, f"rm -f {shlex.quote(script_path)}")
@@ -436,7 +463,7 @@ class SandboxManager:
                         "manager": manager,
                         "packages": safe_packages,
                     },
-                    timeout=140,
+                    timeout=210,
                 )
             payload = response.json()
             return ExecutionResult(
@@ -447,10 +474,16 @@ class SandboxManager:
 
         if manager == "pip":
             deps_dir = "/workspace/.quip/deps/python"
-            cmd = f"pip install --disable-pip-version-check --upgrade --target {deps_dir} {pkg_str}"
+            cmd = (
+                f"mkdir -p {deps_dir} && "
+                f"pip install --no-cache-dir --disable-pip-version-check --upgrade --target {deps_dir} {pkg_str}"
+            )
         elif manager == "npm":
             deps_dir = "/workspace/.quip/deps/node"
-            cmd = f"npm install --no-audit --no-fund --prefix {deps_dir} {pkg_str}"
+            cmd = (
+                f"mkdir -p {deps_dir} && "
+                f"npm install --no-audit --no-fund --cache /tmp/npm-cache --prefix {deps_dir} {pkg_str}"
+            )
         else:
             # apt not supported in read-only root — skip
             return ExecutionResult(
@@ -458,12 +491,7 @@ class SandboxManager:
                 exit_code=1,
             )
         async with self._execution_lock(sandbox):
-            await self._exec(sandbox, f"mkdir -p {deps_dir}")
-            try:
-                await self._connect_install_network(sandbox)
-                result = await self._exec(sandbox, cmd, timeout=120)
-            finally:
-                await self._disconnect_install_network(sandbox)
+            result = await asyncio.to_thread(self._install_packages_ephemeral_sync, sandbox, cmd)
 
         return ExecutionResult(
             stdout=result["stdout"],
@@ -526,7 +554,6 @@ class SandboxManager:
             logger.warning("copy_host_file: source missing %s", host_path)
             return False
 
-        MAX_COPY_BYTES = 50 * 1024 * 1024
         size = host_path.stat().st_size
         if size > MAX_COPY_BYTES:
             logger.warning(
@@ -536,10 +563,12 @@ class SandboxManager:
             )
             return False
 
+        dest_dir = posixpath.dirname(dest_name) or "."
+        dest_base = posixpath.basename(dest_name)
         try:
-            existing = await self.list_files(sandbox, chat_id, ".")
+            existing = await self.list_files(sandbox, chat_id, dest_dir)
             for f in existing:
-                if f.name == dest_name and f.size == size:
+                if f.name == dest_base and f.size == size:
                     return True
         except Exception:
             pass
@@ -831,39 +860,86 @@ class SandboxManager:
                     entries[name] = ("", "")
         return entries
 
-    async def _connect_install_network(self, sandbox: Sandbox) -> None:
-        await asyncio.to_thread(self._connect_network_sync, sandbox)
-
-    def _connect_network_sync(self, sandbox: Sandbox) -> None:
+    def _install_packages_ephemeral_sync(self, sandbox: Sandbox, command: str) -> dict:
         if self.executor_url:
             raise RuntimeError("Remote installs must use the executor's atomic install endpoint")
 
-        # Ensure install network exists
+        from quip.services.skill_store import get_skill_setting
+
+        mem_limit = get_skill_setting("sandbox", "memory_limit", None) or get_setting("sandbox_memory_limit", "1g")
+        cpu_limit = float(get_skill_setting("sandbox", "cpu_limit", None) or get_setting("sandbox_cpu_limit", "2.0"))
+
         try:
-            network = self.client.networks.get(INSTALL_NETWORK)
+            self.client.networks.get(INSTALL_NETWORK)
         except NotFound:
-            network = self.client.networks.create(INSTALL_NETWORK, driver="bridge")
-        container = self._get_container(sandbox)
-        sandbox.container_id = container.id
-        self._network_enabled_containers.add(container.id)
+            self.client.networks.create(INSTALL_NETWORK, driver="bridge")
+
+        volume_source = sandbox.volume_name or ""
+        if QUIP_HOST_SANDBOX_DIR and volume_source.startswith("/"):
+            user_key = volume_source.rstrip("/").split("/")[-1]
+            local_deps_dir = Path(CONTAINER_SANDBOX_DIR) / user_key / ".quip" / "deps"
+            for subdir in (local_deps_dir.parent, local_deps_dir, local_deps_dir / "python", local_deps_dir / "node"):
+                subdir.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chown(subdir, 1000, 1000)
+                except OSError:
+                    pass
+            volumes = {f"{volume_source.rstrip('/')}/.quip/deps": {"bind": "/workspace/.quip/deps", "mode": "rw"}}
+            working_dir = "/workspace/.quip/deps"
+        else:
+            # Named volume fallback: Docker cannot bind-mount a subpath of a named volume.
+            volumes = {volume_source: {"bind": "/workspace", "mode": "rw"}}
+            working_dir = "/workspace"
+
+        installer = None
+        installer_name = f"quip-install-{sandbox.container_name.removeprefix('quip-sandbox-')}-{uuid4().hex[:8]}"
         try:
-            try:
-                self.client.networks.get("none").disconnect(container.id, force=True)
-            except (NotFound, APIError):
-                pass
-            network.connect(container.id)
-        except Exception:
-            self._restore_local_offline_network(container.id)
-            raise
-
-    async def _disconnect_install_network(self, sandbox: Sandbox) -> None:
-        await asyncio.to_thread(self._disconnect_network_sync, sandbox)
-
-    def _disconnect_network_sync(self, sandbox: Sandbox) -> None:
-        if self.executor_url:
-            raise RuntimeError("Remote installs must use the executor's atomic install endpoint")
-
-        self._restore_local_offline_network(sandbox.container_id)
+            installer = self.client.containers.create(
+                image=sandbox.image_tag or SANDBOX_IMAGE,
+                name=installer_name,
+                command=[
+                    "timeout",
+                    "--signal=TERM",
+                    "--kill-after=2s",
+                    f"{INSTALL_TIMEOUT_SECONDS}s",
+                    "bash",
+                    "-lc",
+                    command,
+                ],
+                volumes=volumes,
+                mem_limit=mem_limit,
+                cpu_period=100000,
+                cpu_quota=int(cpu_limit * 100000),
+                pids_limit=256,
+                read_only=True,
+                tmpfs={"/tmp": "rw,nosuid,size=512m"},
+                security_opt=["no-new-privileges"],
+                cap_drop=["ALL"],
+                network=INSTALL_NETWORK,
+                user="sandbox",
+                working_dir=working_dir,
+                environment={
+                    "HOME": "/tmp",
+                    "PIP_CACHE_DIR": "/tmp/pip-cache",
+                    "NPM_CONFIG_CACHE": "/tmp/npm-cache",
+                },
+                detach=True,
+                auto_remove=False,
+            )
+            installer.start()
+            wait_result = installer.wait(timeout=INSTALL_TIMEOUT_SECONDS + 15)
+            exit_code = int(wait_result.get("StatusCode", 1)) if isinstance(wait_result, dict) else int(wait_result)
+            stdout = (installer.logs(stdout=True, stderr=False) or b"").decode("utf-8", errors="replace")[:50000]
+            stderr = (installer.logs(stdout=False, stderr=True) or b"").decode("utf-8", errors="replace")[:50000]
+            return {"stdout": stdout, "stderr": stderr, "exit_code": exit_code}
+        except Exception as exc:
+            return {"stdout": "", "stderr": str(exc), "exit_code": 1}
+        finally:
+            if installer is not None:
+                try:
+                    installer.remove(force=True)
+                except (NotFound, APIError):
+                    pass
 
     def _restore_local_offline_network(self, container_id: str) -> None:
         try:

@@ -202,11 +202,11 @@ async def upload_files(
         # Copy to sandbox workspace if available
         if chat_uuid:
             try:
-                from quip.services.sandbox import sandbox_manager
+                from quip.services.sandbox import MAX_COPY_BYTES, sandbox_manager, sanitize_sandbox_filename
                 from quip.services.skill_store import get_skill as _gsk
 
                 _sb = _gsk("sandbox")
-                if sandbox_manager.available and _sb and _sb.enabled:
+                if len(data) <= MAX_COPY_BYTES and sandbox_manager.available and _sb and _sb.enabled:
                     from quip.database import async_session
                     from quip.models.sandbox import Sandbox
 
@@ -215,11 +215,7 @@ async def upload_files(
                         sandbox = result.scalar_one_or_none()
                         if sandbox:
                             await sandbox_manager.ensure_chat_dir(sandbox, str(chat_uuid))
-                            # Create uploads subdir and copy file
-                            await sandbox_manager._exec(sandbox, f"mkdir -p /workspace/{chat_uuid}/uploads")
-                            safe_name = (
-                                (upload.filename or "file").replace("/", "_").replace("\\", "_").replace("..", "_")
-                            )
+                            safe_name = sanitize_sandbox_filename(upload.filename or "file")
                             await sandbox_manager.write_file(sandbox, str(chat_uuid), f"uploads/{safe_name}", data)
             except Exception:
                 pass  # Sandbox copy is best-effort

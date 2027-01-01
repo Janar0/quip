@@ -74,20 +74,125 @@ def test_new_container_has_no_network(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_package_install_temporarily_connects_network_and_persists_in_workspace():
+async def test_package_install_uses_ephemeral_container_host_bind_mount(monkeypatch, tmp_path):
     manager = bare_manager()
-    manager._exec = AsyncMock(return_value={"stdout": "ok", "stderr": "", "exit_code": 0})
-    manager._connect_install_network = AsyncMock()
-    manager._disconnect_install_network = AsyncMock()
-    sandbox = SimpleNamespace(id=uuid4(), user_id=uuid4(), container_name="sandbox")
+    created = {}
+    removed = []
+    monkeypatch.setattr(sandbox_module, "QUIP_HOST_SANDBOX_DIR", "/srv/quip-sandbox")
+    monkeypatch.setattr(sandbox_module, "CONTAINER_SANDBOX_DIR", str(tmp_path))
+
+    def make_installer(**kwargs):
+        created.update(kwargs)
+        return SimpleNamespace(
+            id="installer-id",
+            start=lambda: None,
+            wait=lambda timeout: {"StatusCode": 0},
+            logs=lambda *, stdout=False, stderr=False: b"ok" if stdout else b"",
+            remove=lambda *, force=False: removed.append(force),
+        )
+
+    def fail_none_disconnect(*_args, **_kwargs):
+        raise AssertionError("networks.get('none').disconnect must never be called")
+
+    manager.client = SimpleNamespace(
+        containers=SimpleNamespace(create=make_installer),
+        networks=SimpleNamespace(
+            get=lambda name: (
+                SimpleNamespace(disconnect=fail_none_disconnect) if name == "none" else SimpleNamespace(name=name)
+            )
+        ),
+    )
+    sandbox = SimpleNamespace(
+        id=uuid4(),
+        user_id=uuid4(),
+        container_name="quip-sandbox-deadbeef",
+        volume_name="/srv/quip-sandbox/deadbeef",
+        image_tag=None,
+    )
 
     result = await manager.install_packages(sandbox, ["httpx>=0.28"], manager="pip")
 
     assert result.exit_code == 0
-    manager._connect_install_network.assert_awaited_once_with(sandbox)
-    manager._disconnect_install_network.assert_awaited_once_with(sandbox)
-    install_command = manager._exec.await_args_list[1].args[1]
-    assert "--target /workspace/.quip/deps/python" in install_command
+    assert result.stdout == "ok"
+    assert created["network"] == sandbox_module.INSTALL_NETWORK
+    assert created["volumes"] == {
+        "/srv/quip-sandbox/deadbeef/.quip/deps": {"bind": "/workspace/.quip/deps", "mode": "rw"}
+    }
+    assert "--no-cache-dir" in " ".join(created["command"])
+    assert "--target /workspace/.quip/deps/python" in " ".join(created["command"])
+    assert removed == [True]
+
+
+@pytest.mark.asyncio
+async def test_package_install_ephemeral_container_named_volume_fallback(monkeypatch):
+    manager = bare_manager()
+    created = {}
+    removed = []
+    monkeypatch.setattr(sandbox_module, "QUIP_HOST_SANDBOX_DIR", "")
+
+    def make_installer(**kwargs):
+        created.update(kwargs)
+        return SimpleNamespace(
+            id="installer-id",
+            start=lambda: None,
+            wait=lambda timeout: {"StatusCode": 0},
+            logs=lambda *, stdout=False, stderr=False: b"npm ok" if stdout else b"",
+            remove=lambda *, force=False: removed.append(force),
+        )
+
+    manager.client = SimpleNamespace(
+        containers=SimpleNamespace(create=make_installer),
+        networks=SimpleNamespace(get=lambda name: SimpleNamespace(name=name)),
+    )
+    sandbox = SimpleNamespace(
+        id=uuid4(),
+        user_id=uuid4(),
+        container_name="quip-sandbox-deadbeef",
+        volume_name="quip-sandbox-vol-deadbeef",
+        image_tag=None,
+    )
+
+    result = await manager.install_packages(sandbox, ["lodash"], manager="npm")
+
+    assert result.exit_code == 0
+    assert created["volumes"] == {"quip-sandbox-vol-deadbeef": {"bind": "/workspace", "mode": "rw"}}
+    assert "--cache /tmp/npm-cache" in " ".join(created["command"])
+    assert removed == [True]
+
+
+@pytest.mark.asyncio
+async def test_execute_respects_configured_exec_timeout_above_30s(monkeypatch):
+    import quip.services.skill_store as skill_store
+
+    configured = {"exec_timeout": 120}
+    monkeypatch.setattr(
+        skill_store,
+        "get_skill_setting",
+        lambda skill_id, key, default=None: configured.get(key, default) if skill_id == "sandbox" else default,
+    )
+    manager = bare_manager()
+    commands = []
+
+    class Container:
+        def exec_run(self, command, **kwargs):
+            commands.append(command)
+            return 0, (b"done", b"")
+
+    manager._get_container = lambda _sandbox: Container()
+    manager._write_file_raw = AsyncMock()
+    manager._list_raw = AsyncMock(side_effect=[{}, {}, {}, {}])
+    sandbox = SimpleNamespace(id=uuid4(), user_id=uuid4(), container_name="sandbox")
+
+    result = await manager.execute(sandbox, "chat", "print('ok')", "python")
+    assert result.exit_code == 0
+    assert commands[0][:4] == ["timeout", "--signal=TERM", "--kill-after=2s", "120s"]
+
+    # Configured timeout above executor ceiling (300s) is clamped to 300s.
+    commands.clear()
+    configured["exec_timeout"] = 600
+    result = await manager.execute(sandbox, "chat", "print('ok')", "python")
+    assert result.exit_code == 0
+    assert commands[0][:4] == ["timeout", "--signal=TERM", "--kill-after=2s", "300s"]
 
 
 @pytest.mark.asyncio

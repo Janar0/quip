@@ -17,7 +17,8 @@ ALL files the user has uploaded in this conversation are automatically placed in
 Use sandbox_execute for: calculations, data analysis, file generation, visualizations, creating documents/presentations, processing user-uploaded images/files.
 Files persist in the workspace across messages in this conversation.
 
-Pre-installed Python packages: numpy, pandas, matplotlib, seaborn, plotly, scipy, scikit-learn, sympy, Pillow, requests, beautifulsoup4, python-pptx, python-docx, openpyxl, reportlab.
+Pre-installed Python packages: numpy, pandas, matplotlib, seaborn, plotly, scipy, scikit-learn, sympy, Pillow, requests, beautifulsoup4, python-pptx, python-docx, openpyxl, reportlab, weasyprint, fpdf2, pypdf, pymupdf, pdfplumber, markdown, jinja2.
+For Cyrillic and multilingual PDFs, prefer `weasyprint` (with Liberation/Noto/DejaVu fonts via fontconfig) or register `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` when using `reportlab` or `fpdf2`.
 Use sandbox_install if you need additional packages.
 
 File paths & download links:
@@ -38,15 +39,15 @@ RULE — sandbox vs artifact:
     "template_css": None,
     "api_config": None,
     "settings_schema": [
-        {"key": "memory_limit", "label": "Memory limit", "type": "text", "default": "512m"},
-        {"key": "cpu_limit", "label": "CPU limit", "type": "text", "default": "1.0"},
+        {"key": "memory_limit", "label": "Memory limit", "type": "text", "default": "1g"},
+        {"key": "cpu_limit", "label": "CPU limit", "type": "text", "default": "2.0"},
         {"key": "idle_timeout", "label": "Idle timeout (sec)", "type": "number", "default": 600},
-        {"key": "exec_timeout", "label": "Exec timeout (sec)", "type": "number", "default": 30},
+        {"key": "exec_timeout", "label": "Exec timeout (sec)", "type": "number", "default": 120},
     ],
     "default_settings": {
-        "memory_limit": "512m",
-        "cpu_limit": "1.0",
+        "memory_limit": "1g",
+        "cpu_limit": "2.0",
         "idle_timeout": 600,
-        "exec_timeout": 30,
+        "exec_timeout": 120,
     },
 }

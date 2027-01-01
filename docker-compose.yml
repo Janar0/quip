@@ -63,6 +63,8 @@ services:
       QUIP_HOST_SANDBOX_DIR: ${QUIP_HOST_SANDBOX_DIR:-${PWD}/data/sandbox}
       EXECUTOR_WORKSPACE_ROOT: /executor/workspaces
       SANDBOX_IMAGE: quip-sandbox:latest
+      SANDBOX_MEMORY_LIMIT: ${SANDBOX_MEMORY_LIMIT:-2g}
+      SANDBOX_CPU_LIMIT: ${SANDBOX_CPU_LIMIT:-2.0}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${QUIP_HOST_SANDBOX_DIR:-${PWD}/data/sandbox}:/executor/workspaces
