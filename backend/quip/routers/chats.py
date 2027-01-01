@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from quip.database import get_db
@@ -80,11 +80,16 @@ async def get_chat(
     before: int | None = Query(
         default=None, ge=0, description="Created-at unix-ms cursor; messages strictly older are returned"
     ),
+    before_id: UUID | None = Query(
+        default=None,
+        description="Message ID cursor; messages strictly before (created_at, id) are returned",
+    ),
 ):
     """Return chat metadata and a window of messages.
 
-    Default returns the most recent 200 messages. Pass `before=<unix_ms>` to
-    page backwards. Reduces payload on long chats from MBs to ~100KB.
+    Default returns the most recent 200 messages. Pass `before_id=<uuid>` (or
+    legacy `before=<unix_ms>`) to page backwards. Reduces payload on long chats
+    from MBs to ~100KB.
     """
     result = await db.execute(select(Chat).where(Chat.id == chat_id, Chat.user_id == user.id))
     chat = result.scalar_one_or_none()
@@ -94,9 +99,23 @@ async def get_chat(
     from datetime import datetime
 
     q = select(Message).where(Message.chat_id == chat_id)
-    if before is not None:
+    if before_id is not None:
+        anchor_result = await db.execute(
+            select(Message.created_at, Message.id).where(Message.id == before_id, Message.chat_id == chat_id)
+        )
+        anchor = anchor_result.one_or_none()
+        if anchor is None:
+            raise HTTPException(status_code=404, detail="Cursor message not found")
+        anchor_created_at, anchor_id = anchor
+        q = q.where(
+            or_(
+                Message.created_at < anchor_created_at,
+                and_(Message.created_at == anchor_created_at, Message.id < anchor_id),
+            )
+        )
+    elif before is not None:
         q = q.where(Message.created_at < datetime.fromtimestamp(before / 1000, tz=UTC))
-    q = q.order_by(Message.created_at.desc()).limit(limit + 1)
+    q = q.order_by(Message.created_at.desc(), Message.id.desc()).limit(limit + 1)
     msgs = await db.execute(q)
     messages = list(msgs.scalars().all())
     has_more = len(messages) > limit

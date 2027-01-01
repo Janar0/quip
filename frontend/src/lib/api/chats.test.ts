@@ -425,7 +425,7 @@ it('throws when deleting a chat fails with HTTP 500', async () => {
   expect(request).toHaveBeenCalledWith('/api/chats/chat-1', { method: 'DELETE' });
 });
 
-it('tracks hasMoreMessages and loadEarlierMessages prepends deduplicated older messages', async () => {
+it('tracks hasMoreMessages and loadEarlierMessages pages with before and before_id', async () => {
   const t1 = '2027-01-01T12:00:01.000Z';
   const t2 = '2027-01-01T12:00:02.000Z';
   const t3 = '2027-01-01T12:00:03.000Z';
@@ -446,13 +446,12 @@ it('tracks hasMoreMessages and loadEarlierMessages prepends deduplicated older m
     has_more_messages: false,
     messages: [
       { id: 'm1', chat_id: 'chat-long', parent_id: null, role: 'user', content: 'First', created_at: t1 },
-      { id: 'm2', chat_id: 'chat-long', parent_id: 'm1', role: 'assistant', content: 'Second', created_at: t2 },
     ],
     runs: [],
   }));
   await loadEarlierMessages('chat-long');
 
-  expect(request.mock.calls[1][0]).toBe(`/api/chats/chat-long?before=${Date.parse(t2)}`);
+  expect(request.mock.calls[1][0]).toBe(`/api/chats/chat-long?before=${Date.parse(t2)}&before_id=m2`);
   expect(get(messages).map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
   expect(get(hasMoreMessages)).toBe(false);
 });

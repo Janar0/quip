@@ -260,18 +260,31 @@ export async function loadChat(chatId: string, options: { background?: boolean }
 export async function loadEarlierMessages(chatId: string): Promise<void> {
   if (!get(hasMoreMessages) || loadingEarlierMessages || get(activeChatId) !== chatId) return;
   const current = get(messages);
+  let oldest: MessageInfo | null = null;
   let oldestMs = Infinity;
   for (const m of current) {
     if (m.id === 'temp-user' || m.id === 'streaming' || m.id.startsWith('local-')) continue;
     const ts = Date.parse(m.created_at);
-    if (Number.isFinite(ts) && ts < oldestMs) oldestMs = ts;
+    if (!Number.isFinite(ts)) continue;
+    if (
+      oldest === null
+      || ts < oldestMs
+      || (ts === oldestMs && (m.created_at < oldest.created_at || (m.created_at === oldest.created_at && m.id < oldest.id)))
+    ) {
+      oldest = m;
+      oldestMs = ts;
+    }
   }
-  if (!Number.isFinite(oldestMs)) return;
+  if (!oldest) return;
 
   loadingEarlierMessages = true;
   const version = chatVersion;
   try {
-    const res = await api(`/api/chats/${chatId}?before=${Math.floor(oldestMs)}`);
+    const params = new URLSearchParams({
+      before: String(Math.floor(oldestMs)),
+      before_id: oldest.id,
+    });
+    const res = await api(`/api/chats/${chatId}?${params.toString()}`);
     if (!res.ok || version !== chatVersion || get(activeChatId) !== chatId) return;
     const data = await res.json();
     if (version !== chatVersion || get(activeChatId) !== chatId) return;

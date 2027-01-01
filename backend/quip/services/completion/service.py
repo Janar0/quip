@@ -153,11 +153,24 @@ def _stream_response(frames):
 async def _tracked_generate(frames, run_id, db, *, owner_id: str | None = None, session_factory=None):
     error_message = None
     terminal = False
+    cancel_reason = "Stream closed before completion"
+    frames_closed = False
     heartbeat_task = (
         asyncio.create_task(_heartbeat_chat_run(session_factory or async_session, run_id, owner_id))
         if owner_id
         else None
     )
+
+    async def close_frames() -> None:
+        nonlocal frames_closed
+        if frames_closed or not hasattr(frames, "aclose"):
+            return
+        frames_closed = True
+        try:
+            await frames.aclose()
+        except Exception:
+            logger.exception("Failed to close stream generator for run %s", run_id)
+
     try:
         async for frame in frames:
             event_type, event_data = _parse_sse_frame(frame)
@@ -170,11 +183,11 @@ async def _tracked_generate(frames, run_id, db, *, owner_id: str | None = None, 
             await _set_run_status(run_id, "completed", db=db)
         terminal = True
     except asyncio.CancelledError:
-        await _set_run_status(run_id, "cancelled", "Client disconnected", db)
-        terminal = True
+        cancel_reason = "Client disconnected"
         raise
     except Exception as exc:
         logger.exception("Chat run %s failed", run_id)
+        await close_frames()
         await _set_run_status(run_id, "failed", str(exc), db)
         terminal = True
         yield sse_event("error", {"error": "Generation failed"})
@@ -185,13 +198,9 @@ async def _tracked_generate(frames, run_id, db, *, owner_id: str | None = None, 
                 await heartbeat_task
             except asyncio.CancelledError:
                 pass
-        if hasattr(frames, "aclose"):
-            try:
-                await frames.aclose()
-            except Exception:
-                logger.exception("Failed to close stream generator for run %s", run_id)
+        await close_frames()
         if not terminal:
-            await _set_run_status(run_id, "cancelled", "Stream closed before completion", db)
+            await _set_run_status(run_id, "cancelled", cancel_reason, db)
 
 
 async def _generate(prompt, *, chat_event, chat, user, request, identity_query=None):

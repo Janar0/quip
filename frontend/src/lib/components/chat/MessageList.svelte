@@ -158,7 +158,7 @@
             <button
               class="p-1 rounded-lg hover:bg-elevated disabled:opacity-20 disabled:cursor-default transition-all active:scale-[0.90]"
               disabled={message.siblingIndex <= 1}
-              onclick={() => selectSibling(message.parent_id, message.siblingIds[message.siblingIndex - 2])}
+              onclick={() => selectSibling(message.selectionKey ?? message.parent_id, message.siblingIds[message.siblingIndex - 2])}
               aria-label={$t('chat.prevBranch')}
             >
               <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
@@ -179,7 +179,7 @@
             <button
               class="p-1 rounded-lg hover:bg-elevated disabled:opacity-20 disabled:cursor-default transition-all active:scale-[0.90]"
               disabled={message.siblingIndex >= message.siblingCount}
-              onclick={() => selectSibling(message.parent_id, message.siblingIds[message.siblingIndex])}
+              onclick={() => selectSibling(message.selectionKey ?? message.parent_id, message.siblingIds[message.siblingIndex])}
               aria-label={$t('chat.nextBranch')}
             >
               <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>

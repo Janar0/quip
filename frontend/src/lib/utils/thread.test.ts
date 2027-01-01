@@ -100,4 +100,40 @@ describe('buildThread', () => {
     expect(thread.map((m) => m.id)).toEqual(['u1', 'tool1', 'a1', 'u2']);
     expect(thread.filter((m) => m.role !== 'tool').map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
   });
+
+  it('switches mixed-parent partial window roots cleanly via __root__ without locking up', () => {
+    const base = Date.parse('2027-01-01T00:00:00.000Z');
+    const messages: MessageInfo[] = [
+      { ...msg('b21', 'b20-unloaded', 'assistant'), created_at: new Date(base).toISOString() },
+      { ...msg('b22', 'b21', 'user'), created_at: new Date(base + 1000).toISOString() },
+      { ...msg('a40', 'a39-unloaded', 'assistant'), created_at: new Date(base + 2000).toISOString() },
+      { ...msg('a41', 'a40', 'user'), created_at: new Date(base + 3000).toISOString() },
+    ];
+
+    const selections: Record<string, string> = {};
+    let thread = buildThread(messages, selections);
+    expect(thread.map((m) => m.id)).toEqual(['a40', 'a41']);
+    expect(thread[0].selectionKey).toBe('__root__');
+
+    // Click Prev on a40 -> selects b21 under '__root__', never under 'a39-unloaded'
+    selections[thread[0].selectionKey] = thread[0].siblingIds[thread[0].siblingIndex - 2];
+    expect(selections).toEqual({ __root__: 'b21' });
+
+    thread = buildThread(messages, selections);
+    expect(thread.map((m) => m.id)).toEqual(['b21', 'b22']);
+
+    // Click Next on b21 -> selects a40 under '__root__', never under 'b20-unloaded'
+    selections[thread[0].selectionKey] = thread[0].siblingIds[thread[0].siblingIndex];
+    expect(selections).toEqual({ __root__: 'a40' });
+
+    thread = buildThread(messages, selections);
+    expect(thread.map((m) => m.id)).toEqual(['a40', 'a41']);
+
+    // Click Prev again to ensure no permanent lock-up even with stale parent keys present
+    const polluted = { 'b20-unloaded': 'a40', __root__: 'b21' };
+    expect(buildThread(messages, polluted).map((m) => m.id)).toEqual(['b21', 'b22']);
+
+    // Stale __root__ id not in window falls back to latest root instead of locking
+    expect(buildThread(messages, { __root__: 'missing-id' }).map((m) => m.id)).toEqual(['a40', 'a41']);
+  });
 });

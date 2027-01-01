@@ -16,6 +16,8 @@ export interface ThreadMessage extends MessageInfo {
   siblingIds: string[];
   /** how many ancestor branch points (>1 sibling) are above this message */
   branchDepth: number;
+  /** branchSelections key owning this sibling group */
+  selectionKey: string;
 }
 
 /**
@@ -60,6 +62,7 @@ export function buildThread(
       siblingCount: 1,
       siblingIds: [m.id],
       branchDepth: 0,
+      selectionKey: '__root__',
     }));
   }
 
@@ -69,14 +72,14 @@ export function buildThread(
   // Start with roots — group them as siblings
   if (roots.length > 0) {
     const rootIds = roots.map((r) => r.id);
-    const selectedRootId =
-      selections['__root__'] ??
-      roots
-        .map((r) => (r.parent_id ? selections[r.parent_id] : undefined))
-        .find((id) => id && rootIds.includes(id));
-    const root =
-      (selectedRootId ? roots.find((r) => r.id === selectedRootId) : undefined) ??
-      roots[roots.length - 1];
+    const uniqueRootParents = new Set(roots.map((r) => r.parent_id ?? '__root__'));
+    const rootSelectionKey = uniqueRootParents.size === 1
+      ? (roots[0].parent_id ?? '__root__')
+      : '__root__';
+    const candidateRootId = selections[rootSelectionKey];
+    const root = (candidateRootId && rootIds.includes(candidateRootId)
+      ? roots.find((r) => r.id === candidateRootId)
+      : undefined) ?? roots[roots.length - 1];
     const rootBranchDepth = roots.length > 1 ? 1 : 0;
 
     thread.push({
@@ -85,6 +88,7 @@ export function buildThread(
       siblingCount: roots.length,
       siblingIds: rootIds,
       branchDepth: rootBranchDepth,
+      selectionKey: rootSelectionKey,
     });
 
     // Follow the chain from the selected root
@@ -111,6 +115,7 @@ export function buildThread(
       siblingCount: children.length,
       siblingIds,
       branchDepth: childDepth,
+      selectionKey: parentId,
     });
 
     // Continue down the chain

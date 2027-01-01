@@ -291,3 +291,115 @@ async def test_stale_leased_chat_run_interrupted_while_fresh_chat_run_preserved(
     assert rows[stale_id].status == "interrupted"
     assert rows[fresh_id].status == "running"
     assert rows[ownerless_id].status == "running"
+
+
+@pytest.mark.asyncio
+async def test_tracked_generate_persists_partial_content_before_marking_cancelled():
+    from quip.services.completion.service import _generate, _tracked_generate
+
+    order: list[str] = []
+
+    async def fake_run(self, **_kwargs):
+        yield sse_event("content", {"text": "partial before cancel"})
+        await asyncio.Event().wait()
+
+    async def fake_save(*args, **_kwargs):
+        await asyncio.sleep(0)
+        order.append(f"saved:{args[3]}")
+
+    async def fake_set_status(_run_id, status, _error=None, _db=None):
+        order.append(f"status:{status}")
+
+    prompt = SimpleNamespace(
+        history=[],
+        model=MODEL,
+        api_key="test-key",
+        tool_gating_enabled=False,
+        search_enabled=False,
+        search_mode=False,
+        locale="en",
+        model_info={},
+    )
+    chat = SimpleNamespace(id=uuid4())
+    user = SimpleNamespace(id=uuid4())
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    chat_event = {"chat_id": str(chat.id), "message_id": str(uuid4()), "run_id": str(uuid4()), "task_kind": "chat"}
+
+    with (
+        patch("quip.services.completion.service.StreamOrchestrator.run", new=fake_run),
+        patch("quip.services.completion.service.save_assistant_message", new=fake_save),
+        patch("quip.services.completion.service._set_run_status", new=fake_set_status),
+    ):
+        frames = _generate(prompt, chat_event=chat_event, chat=chat, user=user, request=request)
+        tracked = _tracked_generate(frames, uuid4(), None)
+        first = await anext(tracked)
+        assert "chat" in first
+        second = await anext(tracked)
+        assert "partial before cancel" in second
+        with pytest.raises(asyncio.CancelledError):
+            await tracked.athrow(asyncio.CancelledError())
+
+    assert order == ["saved:partial before cancel", "status:cancelled"]
+
+
+@pytest.mark.asyncio
+async def test_get_chat_before_id_paginates_same_millisecond_and_identical_timestamps(client, auth_headers, db_session):
+    created = await client.post("/api/chats", headers=auth_headers, json={"title": "Same-ms Chat"})
+    other = await client.post("/api/chats", headers=auth_headers, json={"title": "Other Chat"})
+    chat_id = UUID(created.json()["id"])
+    other_chat_id = UUID(other.json()["id"])
+
+    same_ms = datetime(2027, 1, 1, 12, 0, 0, 500000, tzinfo=UTC)
+    sub_ms_1 = same_ms + timedelta(microseconds=100)
+    sub_ms_2 = same_ms + timedelta(microseconds=900)
+
+    # Insert 2 identical-timestamp rows and 2 sub-millisecond rows in the same ms.
+    m1 = Message(chat_id=chat_id, role="user", content="m1", created_at=same_ms)
+    m2 = Message(chat_id=chat_id, role="assistant", content="m2", created_at=same_ms)
+    m3 = Message(chat_id=chat_id, role="user", content="m3", created_at=sub_ms_1)
+    m4 = Message(chat_id=chat_id, role="assistant", content="m4", created_at=sub_ms_2)
+    other_msg = Message(chat_id=other_chat_id, role="user", content="foreign", created_at=same_ms)
+    db_session.add_all([m1, m2, m3, m4, other_msg])
+    await db_session.commit()
+
+    page1 = await client.get(f"/api/chats/{chat_id}?limit=2", headers=auth_headers)
+    assert page1.status_code == 200
+    body1 = page1.json()
+    assert body1["has_more_messages"] is True
+    assert [m["content"] for m in body1["messages"]] == ["m3", "m4"]
+
+    oldest = body1["messages"][0]
+    before_ms = int(datetime.fromisoformat(oldest["created_at"]).timestamp() * 1000)
+    page2 = await client.get(
+        f"/api/chats/{chat_id}?limit=2&before={before_ms}&before_id={oldest['id']}",
+        headers=auth_headers,
+    )
+    assert page2.status_code == 200
+    body2 = page2.json()
+    assert body2["has_more_messages"] is False
+    combined = body2["messages"] + body1["messages"]
+    assert {m["content"] for m in combined} == {"m1", "m2", "m3", "m4"}
+    assert len(combined) == 4
+
+    invalid = await client.get(
+        f"/api/chats/{chat_id}?limit=2&before_id={other_msg.id}",
+        headers=auth_headers,
+    )
+    assert invalid.status_code == 404
+
+    # Step through the two identical-timestamp rows one by one using before_id.
+    step1 = await client.get(
+        f"/api/chats/{chat_id}?limit=1&before={before_ms}&before_id={oldest['id']}",
+        headers=auth_headers,
+    )
+    assert step1.status_code == 200
+    assert step1.json()["has_more_messages"] is True
+    step1_msg = step1.json()["messages"][0]
+    step2 = await client.get(
+        f"/api/chats/{chat_id}?limit=1&before={before_ms}&before_id={step1_msg['id']}",
+        headers=auth_headers,
+    )
+    assert step2.status_code == 200
+    assert step2.json()["has_more_messages"] is False
+    step2_msg = step2.json()["messages"][0]
+    assert {step1_msg["content"], step2_msg["content"]} == {"m1", "m2"}
