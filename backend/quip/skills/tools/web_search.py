@@ -62,6 +62,19 @@ CITATION RULES:
             "default": "",
             "help": "Optional comma-separated SearXNG image engines. Leave empty to use SearXNG defaults.",
         },
+        {
+            "key": "jina_api_key",
+            "label": "Jina API key",
+            "type": "password",
+            "default": "",
+            "help": "Optional Bearer token used when falling back to Jina Reader for JS-heavy pages.",
+        },
     ],
-    "default_settings": {"provider": "searxng", "tavily_api_key": "", "searxng_url": "", "image_engines": ""},
+    "default_settings": {
+        "provider": "searxng",
+        "tavily_api_key": "",
+        "searxng_url": "",
+        "image_engines": "",
+        "jina_api_key": "",
+    },
 }

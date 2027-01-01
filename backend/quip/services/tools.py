@@ -550,10 +550,10 @@ async def execute_tool_call(
             return json.dumps(result)
 
         elif tool_name == "read_url":
-            from quip.services.scraper import read_url
+            from quip.services.scraper import read_url_with_meta
 
-            content = await read_url(args.get("url", ""))
-            return json.dumps({"content": content, "url": args.get("url", "")})
+            result = await read_url_with_meta(args.get("url", ""))
+            return json.dumps({"url": result.url, "title": result.title, "content": result.content})
 
         # Sandbox tools
         elif tool_name in SANDBOX_TOOL_NAMES:

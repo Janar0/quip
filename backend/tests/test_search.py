@@ -129,26 +129,27 @@ async def test_search_provider_routing():
 @pytest.mark.asyncio
 async def test_jina_reader():
     """Jina Reader returns markdown content, truncated to limit."""
-    content = "# Hello World\n\nThis is a test page with lots of content." * 100
+    import httpx
 
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.raise_for_status = MagicMock()
-    mock_response.text = content
+    content = "# Hello World\n\nThis is a test page with lots of content." * 100
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "r.jina.ai"
+        return httpx.Response(200, headers={"Content-Type": "text/markdown"}, content=content.encode("utf-8"))
+
+    def make_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
 
     with (
         patch(
             "quip.services.url_security.socket.getaddrinfo",
             return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
         ),
-        patch("quip.services.scraper.httpx.AsyncClient") as MockClient,
+        patch("quip.services.scraper._direct_fetch_rich", new_callable=AsyncMock, side_effect=RuntimeError("blocked")),
+        patch("quip.services.scraper.httpx.AsyncClient", side_effect=make_client),
     ):
-        instance = AsyncMock()
-        instance.get.return_value = mock_response
-        instance.__aenter__ = AsyncMock(return_value=instance)
-        instance.__aexit__ = AsyncMock(return_value=False)
-        MockClient.return_value = instance
-
         result = await read_url("https://example.com", max_chars=500)
 
     assert len(result) <= 520  # 500 + truncation message
@@ -157,21 +158,26 @@ async def test_jina_reader():
 
 @pytest.mark.asyncio
 async def test_jina_fallback():
-    """When Jina fails, falls back to direct fetch."""
+    """When direct fetch fails, falls back to Jina Reader."""
     with (
         patch(
             "quip.services.url_security.socket.getaddrinfo",
             return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
         ),
-        patch("quip.services.scraper._jina_reader", new_callable=AsyncMock, side_effect=Exception("Jina down")),
         patch(
-            "quip.services.scraper._direct_fetch", new_callable=AsyncMock, return_value="Fallback content"
+            "quip.services.scraper._direct_fetch_rich",
+            new_callable=AsyncMock,
+            side_effect=Exception("Direct fetch blocked"),
         ) as mock_direct,
+        patch(
+            "quip.services.scraper._jina_reader", new_callable=AsyncMock, return_value="Fallback content"
+        ) as mock_jina,
     ):
         result = await read_url("https://example.com")
 
     assert result == "Fallback content"
     mock_direct.assert_called_once()
+    mock_jina.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -181,10 +187,14 @@ async def test_read_url_double_failure_is_reported_as_tool_error():
 
     with (
         patch(
+            "quip.services.url_security.socket.getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        ),
+        patch(
             "quip.services.scraper._jina_reader", new_callable=AsyncMock, side_effect=RuntimeError("Jina unavailable")
         ),
         patch(
-            "quip.services.scraper._direct_fetch",
+            "quip.services.scraper._direct_fetch_rich",
             new_callable=AsyncMock,
             side_effect=RuntimeError("origin unavailable"),
         ),
@@ -552,7 +562,7 @@ async def test_fast_search_completes_five_mocked_queries_and_persists_sources(cl
             "quip.services.scraper._jina_reader", new_callable=AsyncMock, side_effect=RuntimeError("Jina unavailable")
         ),
         patch(
-            "quip.services.scraper._direct_fetch",
+            "quip.services.scraper._direct_fetch_rich",
             new_callable=AsyncMock,
             side_effect=RuntimeError("origin unavailable"),
         ),

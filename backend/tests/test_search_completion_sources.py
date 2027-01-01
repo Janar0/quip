@@ -153,8 +153,17 @@ async def test_search_mode_streams_live_assigns_citation_ids_and_persists_struct
         [],
         warning="Image lookup was unavailable.",
     )
+    from quip.services.scraper import ReadUrlResult
+
     mock_search = AsyncMock(return_value=search_response)
-    mock_page_read = AsyncMock(return_value="Page text")
+    mock_page_read = AsyncMock(
+        side_effect=lambda url, max_chars=15000: ReadUrlResult(
+            url=url,
+            title="",
+            content="Page text",
+            source="direct_html",
+        )
+    )
     save_session = _save_with_request_session()
 
     with (
@@ -167,7 +176,7 @@ async def test_search_mode_streams_live_assigns_citation_ids_and_persists_struct
             new=mock_stream,
         ),
         patch("quip.services.search.web_search", new=mock_search),
-        patch("quip.services.scraper._jina_reader", new=mock_page_read),
+        patch("quip.services.scraper.read_url_with_meta", new=mock_page_read),
         patch("quip.services.messages_persist.async_session", new=save_session),
     ):
         response = await client.post(
