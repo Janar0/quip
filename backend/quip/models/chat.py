@@ -9,7 +9,7 @@ class Chat(Base):
     __tablename__ = "chats"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    user_id = Column(Uuid, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     workspace_id = Column(
         Uuid,
         ForeignKey("workspaces.id", ondelete="SET NULL"),
@@ -40,7 +40,7 @@ class Message(Base):
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     chat_id = Column(Uuid, ForeignKey("chats.id", ondelete="CASCADE"), nullable=False, index=True)
-    parent_id = Column(Uuid, ForeignKey("messages.id"))
+    parent_id = Column(Uuid, ForeignKey("messages.id", ondelete="SET NULL"))
     role = Column(String(20), nullable=False)  # user, assistant, system, tool
     content = Column(Text)
     model = Column(String(255))

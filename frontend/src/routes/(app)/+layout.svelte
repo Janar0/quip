@@ -127,11 +127,20 @@
 
   // Delete handlers
   async function confirmDelete() {
-    if (deletingChatId) {
-      await deleteChat(deletingChatId);
+    if (!deletingChatId) return;
+    const deletedId = deletingChatId;
+    try {
+      await deleteChat(deletedId);
       toast.success($t('toast.chatDeleted'));
+      if (page.url.pathname === `/chat/${deletedId}`) {
+        enterNewChatView();
+        await goto('/chat');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : $t('common.error'));
+    } finally {
+      deletingChatId = null;
     }
-    deletingChatId = null;
   }
 
   $effect(() => {

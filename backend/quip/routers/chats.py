@@ -11,6 +11,7 @@ from quip.models.chat import Chat, ChatRun, Message
 from quip.models.file import File
 from quip.models.sandbox import Sandbox
 from quip.models.user import User
+from quip.routers import files as files_router
 from quip.schemas.chat import (
     ChatCreate,
     ChatResponse,
@@ -285,8 +286,15 @@ async def delete_chat(
             except Exception:
                 pass  # Don't block chat deletion if sandbox cleanup fails
 
+    file_rows = (
+        await db.execute(select(File.id, File.user_id, File.storage_path).where(File.chat_id == chat_id))
+    ).all()
+    file_refs = [(row.id, row.user_id, row.storage_path) for row in file_rows]
+
     await db.delete(chat)
     await db.commit()
+
+    files_router.cleanup_file_artifacts(file_refs)
 
 
 @router.get("/search/messages")

@@ -15,7 +15,7 @@ class Budget(Base):
     __tablename__ = "budgets"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    user_id = Column(Uuid, ForeignKey("users.id"), nullable=True, index=True)
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     period = Column(String(20), nullable=False, default="monthly")  # daily, monthly
     limit_usd = Column(Numeric(10, 2), nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -3,7 +3,7 @@ import { get } from 'svelte/store';
 import { api } from './client';
 import { chatList, messages, activeChat, abortController, isStreaming, searchEnabled, researchEnabled, setActiveChatId } from '$lib/stores/chat';
 import { selectedWorkspaceId } from '$lib/stores/workspaces';
-import { enterNewChatView, fetchFeatures, loadChats, loadMoreChats, loadChat, stopGeneration, stopResearchPolling, streamChat } from './chats';
+import { deleteChat, enterNewChatView, fetchFeatures, loadChats, loadMoreChats, loadChat, stopGeneration, stopResearchPolling, streamChat } from './chats';
 
 vi.mock('./client', () => ({ api: vi.fn() }));
 const request = vi.mocked(api);
@@ -415,4 +415,11 @@ it.each(['success', 'failure'] as const)('a stale chat poll %s cannot stop the s
     stopResearchPolling();
     vi.useRealTimers();
   }
+});
+
+it('throws when deleting a chat fails with HTTP 500', async () => {
+  request.mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'Internal error' }), { status: 500 }));
+  await expect(deleteChat('chat-1')).rejects.toThrow('Failed to delete chat (HTTP 500)');
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith('/api/chats/chat-1', { method: 'DELETE' });
 });

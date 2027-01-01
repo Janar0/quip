@@ -120,6 +120,33 @@ async def test_delete_file(client, auth_headers, tmp_upload_dir):
 
 
 @pytest.mark.asyncio
+async def test_delete_file_removes_upload_and_extracted_dir(client, auth_headers, tmp_upload_dir):
+    """Deleting a file removes both the stored upload and its extracted images directory."""
+    set_setting("rag_enabled", "false")
+
+    res = await client.post(
+        "/api/files/upload",
+        headers=auth_headers,
+        files=[("files", ("doc.txt", b"delete me", "text/plain"))],
+    )
+    assert res.status_code == 200
+    file_id = res.json()["files"][0]["id"]
+    user_dirs = list(tmp_upload_dir.iterdir())
+    assert len(user_dirs) == 1
+    user_dir = user_dirs[0]
+
+    extracted_dir = user_dir / "extracted" / file_id
+    extracted_dir.mkdir(parents=True, exist_ok=True)
+    (extracted_dir / "img_1.png").write_bytes(b"png")
+
+    res = await client.delete(f"/api/files/{file_id}", headers=auth_headers)
+    assert res.status_code == 204
+
+    assert not (user_dir / f"{file_id}.txt").exists()
+    assert not extracted_dir.exists()
+
+
+@pytest.mark.asyncio
 async def test_upload_requires_auth(client, tmp_upload_dir):
     """Upload without auth → 401."""
     res = await client.post(

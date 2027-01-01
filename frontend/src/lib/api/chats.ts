@@ -238,7 +238,10 @@ export async function loadChat(chatId: string, options: { background?: boolean }
 }
 
 export async function deleteChat(chatId: string): Promise<void> {
-  await api(`/api/chats/${chatId}`, { method: 'DELETE' });
+  const res = await api(`/api/chats/${chatId}`, { method: 'DELETE' });
+  if (!res.ok) {
+    throw new Error(`Failed to delete chat (HTTP ${res.status})`);
+  }
   clearBranchSelections(chatId);
   await loadChats();
 }

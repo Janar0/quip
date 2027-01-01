@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import mimetypes
+import shutil
 from pathlib import Path
 from uuid import UUID
 
@@ -288,6 +289,16 @@ async def get_file(
     )
 
 
+def cleanup_file_artifacts(file_refs: list[tuple[UUID, UUID, str]]) -> None:
+    """Remove uploaded files and extracted image directories after DB commit."""
+    for file_id, user_id, storage_path in file_refs:
+        try:
+            (UPLOAD_DIR / storage_path).unlink(missing_ok=True)
+        except OSError:
+            pass
+        shutil.rmtree(UPLOAD_DIR / str(user_id) / "extracted" / str(file_id), ignore_errors=True)
+
+
 @router.delete("/{file_id}", status_code=204)
 async def delete_file(
     file_id: UUID,
@@ -300,13 +311,12 @@ async def delete_file(
     if not file_record:
         raise HTTPException(status_code=404, detail="File not found")
 
+    file_refs = [(file_record.id, file_record.user_id, file_record.storage_path)]
+
     # Delete chunks
     await db.execute(delete(DocumentChunk).where(DocumentChunk.file_id == file_id))
 
-    # Delete from filesystem
-    file_path = UPLOAD_DIR / file_record.storage_path
-    if file_path.exists():
-        file_path.unlink()
-
     await db.delete(file_record)
     await db.commit()
+
+    cleanup_file_artifacts(file_refs)

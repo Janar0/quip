@@ -9,9 +9,9 @@ class UsageLog(Base):
     __tablename__ = "usage_log"
 
     id = Column(Uuid, primary_key=True, default=uuid.uuid4)
-    user_id = Column(Uuid, ForeignKey("users.id"), nullable=False, index=True)
-    chat_id = Column(Uuid, ForeignKey("chats.id"))
-    message_id = Column(Uuid, ForeignKey("messages.id"))
+    user_id = Column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    chat_id = Column(Uuid, ForeignKey("chats.id", ondelete="SET NULL"))
+    message_id = Column(Uuid, ForeignKey("messages.id", ondelete="SET NULL"))
     model = Column(String(255), nullable=False)
     provider = Column(String(100))
     prompt_tokens = Column(Integer, nullable=False, default=0)
