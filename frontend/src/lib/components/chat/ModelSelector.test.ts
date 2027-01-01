@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ModelSelector from './ModelSelector.svelte';
 import { get } from 'svelte/store';
-import { messages, selectedModel } from '$lib/stores/chat';
+import { defaultModel, messages, selectedModel } from '$lib/stores/chat';
 import { adminDefaultModel, modelList, modelsLoaded, type ModelItem } from '$lib/stores/models';
 import { streamChat } from '$lib/api/chats';
 
@@ -43,17 +43,20 @@ describe('ModelSelector', () => {
     modelList.set(models);
     modelsLoaded.set(true);
     adminDefaultModel.set(null);
+    defaultModel.set('');
+    localStorage.removeItem('default_model');
     selectedModel.set('openai/gpt-4o');
   });
 
   afterEach(() => {
     cleanup();
     messages.set([]);
+    localStorage.removeItem('default_model');
     vi.unstubAllGlobals();
   });
 
   it('filters available models and states the selected model applies to the next response', async () => {
-    render(ModelSelector, { variant: 'picker' });
+    render(ModelSelector);
 
     await fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
     const search = screen.getByRole('searchbox', { name: 'models.search' });
@@ -66,7 +69,7 @@ describe('ModelSelector', () => {
   });
 
   it('shows a localized empty state when no model matches the search', async () => {
-    render(ModelSelector, { variant: 'picker' });
+    render(ModelSelector);
 
     await fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
     await fireEvent.input(screen.getByRole('searchbox', { name: 'models.search' }), { target: { value: 'missing-model' } });
@@ -77,7 +80,7 @@ describe('ModelSelector', () => {
   it('fits the menu within a narrow viewport and opens toward the available space', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 320 });
-    render(ModelSelector, { variant: 'picker' });
+    render(ModelSelector);
     const trigger = screen.getByRole('button', { name: /GPT-4o/i });
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
       x: 260, y: 270, width: 50, height: 30, top: 270, right: 310, bottom: 300, left: 260,
@@ -86,13 +89,33 @@ describe('ModelSelector', () => {
     await fireEvent.click(trigger);
 
     const menu = screen.getByRole('dialog', { name: 'models.search' });
+    expect(menu.getAttribute('style')).toContain('top: 8px');
     expect(menu.getAttribute('style')).toContain('left: 8px');
     expect(menu.getAttribute('style')).toContain('width: 304px');
     expect(menu.getAttribute('style')).toContain('max-height: 254px');
   });
 
+  it('updates the default-model indicator reactively inside the menu without switching models', async () => {
+    render(ModelSelector);
+
+    expect(screen.queryByRole('button', { name: 'models.saveDefault' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
+
+    const setDefaultBtn = screen.getByRole('button', { name: 'models.setDefault' });
+    expect(screen.queryByText('models.default')).toBeNull();
+
+    await fireEvent.click(setDefaultBtn);
+
+    expect(get(defaultModel)).toBe('openai/gpt-4o');
+    expect(get(selectedModel)).toBe('openai/gpt-4o');
+    expect(localStorage.getItem('default_model')).toBe('openai/gpt-4o');
+    expect(screen.getByRole('dialog', { name: 'models.search' })).toBeTruthy();
+    expect(screen.getByText('models.default')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'models.setDefault' })).toBeNull();
+  });
+
   it('sends the model selected in the UI and stores the streamed response', async () => {
-    render(ModelSelector, { variant: 'picker' });
+    render(ModelSelector);
     await fireEvent.click(screen.getByRole('button', { name: /GPT-4o/i }));
     await fireEvent.click(screen.getByRole('option', { name: /Claude 3.7 Sonnet/i }));
 

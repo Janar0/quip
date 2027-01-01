@@ -5,7 +5,7 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { SvelteSet } from 'svelte/reactivity';
-  import { selectedModel, setDefaultModel } from '$lib/stores/chat';
+  import { defaultModel, selectedModel, setDefaultModel } from '$lib/stores/chat';
   import { modelList, modelsLoaded, adminDefaultModel, type ModelItem } from '$lib/stores/models';
   import { fly } from 'svelte/transition';
   import { D2 } from '$lib/motion';
@@ -15,10 +15,10 @@
   const supportsAnchor =
     supportsPopover &&
     typeof CSS !== 'undefined' &&
-    !!CSS.supports?.('position-area', 'block-end') &&
+    !!CSS.supports?.('position-area', 'block-start') &&
     !!CSS.supports?.('anchor-name', '--a');
 
-  let { variant = 'pill' }: { variant?: 'pill' | 'picker' } = $props();
+  let { variant = 'composer' }: { variant?: 'composer' | 'pill' | 'picker' } = $props();
 
   let open = $state(false);
   let rootEl: HTMLDivElement;
@@ -50,7 +50,7 @@
 
   let models = $derived($modelList);
   let loaded = $derived($modelsLoaded);
-  let isDefault = $derived(localStorage.getItem('default_model') === $selectedModel);
+  let isDefault = $derived($defaultModel === $selectedModel);
 
   let grouped = $derived.by(() => {
     const groups = Object.groupBy(models, (m) => m.id.split('/')[0] ?? 'other');
@@ -199,8 +199,7 @@
       ? $adminDefaultModel
       : models[0].id;
 
-    $selectedModel = fallback;
-    localStorage.setItem('default_model', fallback);
+    setDefaultModel(fallback);
   });
 
   $effect(() => {
@@ -247,6 +246,31 @@
     />
   </label>
   <p class="quip-model-next-response">{$t('models.nextResponse')}</p>
+  <div class="flex items-center justify-between gap-2 px-2 py-1.5 mb-1 border-b" style="border-color: var(--quip-border);">
+    {#if isDefault}
+      <span
+        class="inline-flex items-center gap-1.5 text-[11px] font-medium"
+        style="color: var(--quip-text-dim);"
+      >
+        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+        {$t('models.default')}
+      </span>
+    {:else}
+      <button
+        type="button"
+        class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors quip-theme-hover cursor-pointer"
+        style="color: var(--quip-text-dim);"
+        onclick={() => setDefaultModel($selectedModel)}
+      >
+        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+        </svg>
+        {$t('models.setDefault')}
+      </button>
+    {/if}
+  </div>
   <div class="quip-model-list" role="listbox" aria-label={$t('models.search')}>
     {#if filteredGrouped.length === 0}
       <p class="quip-model-empty" role="status">{$t('models.noSearchResults')}</p>
@@ -275,42 +299,17 @@
   </div>
 {/snippet}
 
-<div class="flex items-center gap-2" bind:this={rootEl}>
+<div class="flex items-center min-w-0" bind:this={rootEl}>
   {#if !loaded && models.length === 0}
-    <span class="text-xs opacity-50">{$t('models.loading')}</span>
+    <span class="text-xs text-muted">{$t('models.loading')}</span>
   {:else if models.length === 0}
-    <span class="text-xs opacity-50">{$t('models.noModels')}</span>
-  {:else if variant === 'picker'}
-    <!-- Big model picker (start screen) -->
-    <div class="relative">
-      <button
-        type="button"
-        class="quip-model-picker"
-        bind:this={triggerEl}
-        style={supportsAnchor ? `anchor-name: ${anchorName};` : undefined}
-        onclick={toggleMenu}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-      >
-        {#if iconUrl}
-          <img src={iconUrl} alt={providerLabel} class="quip-provider-icon" onerror={() => markMissed(currentSlug)} />
-        {/if}
-        <span class="name">{shortName(selectedInfo)}</span>
-        {#if selectedInfo}
-          <span class="sep">·</span>
-          <span class="sub">{fmtCtx(selectedInfo.context_length)} ctx</span>
-        {/if}
-        <svg class="w-3.5 h-3.5 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--quip-text-muted); transform: {open ? 'rotate(180deg)' : ''};">
-          <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </button>
-    </div>
+    <span class="text-xs text-muted">{$t('models.noModels')}</span>
   {:else}
-    <!-- Compact pill (chat header) -->
-    <div class="relative">
+    <div class="relative min-w-0">
       <button
         type="button"
-        class="quip-model-pill"
+        class="quip-model-trigger"
+        data-variant={variant}
         bind:this={triggerEl}
         style={supportsAnchor ? `anchor-name: ${anchorName};` : undefined}
         onclick={toggleMenu}
@@ -320,26 +319,22 @@
         {#if iconUrl}
           <img src={iconUrl} alt={providerLabel} class="quip-provider-icon" onerror={() => markMissed(currentSlug)} />
         {/if}
-        <span>{shortName(selectedInfo)}</span>
-        {#if selectedInfo}
-          <span class="sep">·</span>
-          <span class="sub">{fmtCtx(selectedInfo.context_length)}</span>
-        {/if}
-        <svg class="w-3 h-3 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--quip-text-muted); transform: {open ? 'rotate(180deg)' : ''};">
-          <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
+        <span class="truncate max-w-[160px] sm:max-w-[220px]">{shortName(selectedInfo)}</span>
+        <svg
+          class="w-3.5 h-3.5 shrink-0 transition-transform"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          style="color: var(--quip-text-dim); transform: {open ? 'rotate(180deg)' : ''};"
+          aria-hidden="true"
+        >
+          <path d="M6 9l6 6 6-6" />
         </svg>
       </button>
     </div>
-    {#if !isDefault}
-      <button
-        class="hidden sm:flex p-1.5 rounded-lg quip-icon-btn active:scale-[0.92] text-xs"
-        onclick={() => setDefaultModel($selectedModel)}
-        title={$t('models.saveDefault')}
-        aria-label={$t('models.saveDefault')}
-      >
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-      </button>
-    {/if}
   {/if}
 
   {#if supportsPopover}
@@ -364,7 +359,7 @@
       role="dialog"
       aria-label={$t('models.search')}
       use:portal
-      transition:fly={{ y: -10, duration: D2 }}
+      transition:fly={{ y: 6, duration: D2 }}
     >
       {@render menuContent()}
     </div>

@@ -11,7 +11,7 @@ vi.mock('$app/state', () => ({
 import ChatRoute from './+page.svelte';
 import { loadChat } from '$lib/api/chats';
 
-describe('existing chat route Search mode', () => {
+describe('existing chat route auto mode', () => {
   beforeEach(() => {
     if (!Element.prototype.animate) {
       Object.defineProperty(Element.prototype, 'animate', {
@@ -42,7 +42,7 @@ describe('existing chat route Search mode', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sends the selected mode through the route and restores its mocked persisted search result', async () => {
+  it('sends in auto mode without mode_hint and restores its mocked persisted search result', async () => {
     const searchResult = {
       status: 'partial',
       results: [{ title: 'Mock source', url: 'https://example.test/source', snippet: 'Mock evidence' }],
@@ -99,19 +99,20 @@ describe('existing chat route Search mode', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(ChatRoute);
-    await fireEvent.click(screen.getByRole('button', { name: 'chat.mode_search' }));
+    expect(screen.queryByRole('button', { name: 'chat.mode_search' })).toBeNull();
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Find current sources' } });
     await fireEvent.click(screen.getByRole('button', { name: 'chat.sendMessage' }));
 
     await waitFor(() => {
       const completionCall = fetchMock.mock.calls.find(([url]) => String(url) === '/api/chat/completions');
       expect(completionCall).toBeDefined();
-      expect(JSON.parse(String((completionCall?.[1] as RequestInit).body))).toMatchObject({
+      const body = JSON.parse(String((completionCall?.[1] as RequestInit).body));
+      expect(body).toMatchObject({
         chat_id: 'chat-42',
         workspace_id: 'workspace-42',
         message: 'Find current sources',
-        mode_hint: 'search',
       });
+      expect(body).not.toHaveProperty('mode_hint');
       expect(get(messages).find((message) => message.id === 'assistant-42')?.toolExecutions?.[0]).toMatchObject({
         status: 'completed',
         result: { status: 'partial' },

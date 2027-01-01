@@ -1,12 +1,23 @@
+<script module lang="ts">
+  let nextComposerId = 0;
+</script>
+
 <script lang="ts">
   import { t } from 'svelte-i18n';
   import { toast } from 'svelte-sonner';
   import { fade } from 'svelte/transition';
   import { D1 } from '$lib/motion';
-  import { isStreaming, searchEnabled, researchEnabled, voiceEnabled } from '$lib/stores/chat';
+  import { isStreaming, researchEnabled, voiceEnabled } from '$lib/stores/chat';
   import { stopGeneration } from '$lib/api/chats';
-  import { uploadFiles, getFileUrl, deleteFile, type UploadedFile } from '$lib/api/files';
+  import { uploadFiles, deleteFile, type UploadedFile } from '$lib/api/files';
+  import ModelSelector from './ModelSelector.svelte';
   import VoiceCallPanel from './VoiceCallPanel.svelte';
+
+  const composerUid = ++nextComposerId;
+  const attachLabelId = `composer-attach-label-${composerUid}`;
+  const attachHintId = `composer-attach-hint-${composerUid}`;
+  const researchLabelId = `composer-research-label-${composerUid}`;
+  const researchHintId = `composer-research-hint-${composerUid}`;
 
   let {
     onSend,
@@ -21,9 +32,11 @@
   } = $props();
 
   let text = $state('');
-  let modeHint = $state<'auto' | 'search' | 'research'>('auto');
+  let deepResearch = $state(false);
+  let plusMenuOpen = $state(false);
   let textareaEl: HTMLTextAreaElement;
   let fileInputEl: HTMLInputElement;
+  let plusMenuWrapperEl = $state<HTMLDivElement | undefined>();
   let isDragOver = $state(false);
   let voicePanelOpen = $state(false);
   let dragCounter = 0;
@@ -158,6 +171,50 @@
     };
   });
 
+  // Close + popover on Escape or outside mousedown
+  $effect(() => {
+    if (!plusMenuOpen) return;
+    if (!$researchEnabled) {
+      plusMenuOpen = false;
+      return;
+    }
+    function onDocMousedown(e: MouseEvent) {
+      if (plusMenuWrapperEl && !plusMenuWrapperEl.contains(e.target as Node)) {
+        plusMenuOpen = false;
+      }
+    }
+    function onDocKeydown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        plusMenuOpen = false;
+      }
+    }
+    document.addEventListener('mousedown', onDocMousedown);
+    document.addEventListener('keydown', onDocKeydown);
+    return () => {
+      document.removeEventListener('mousedown', onDocMousedown);
+      document.removeEventListener('keydown', onDocKeydown);
+    };
+  });
+
+  function handlePlusClick() {
+    if ($researchEnabled) {
+      plusMenuOpen = !plusMenuOpen;
+    } else {
+      fileInputEl.click();
+    }
+  }
+
+  function handleAttachFromMenu() {
+    plusMenuOpen = false;
+    fileInputEl.click();
+  }
+
+  function handleDeepResearchFromMenu() {
+    deepResearch = true;
+    plusMenuOpen = false;
+  }
+
   function handlePaste(e: ClipboardEvent) {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -187,13 +244,10 @@
       .filter((a) => a.uploaded)
       .map((a) => a.uploaded!);
     const fileIds = uploaded.map((u) => u.id);
-    const enabledMode = modeHint === 'search' && $searchEnabled
-      ? 'search'
-      : modeHint === 'research' && $researchEnabled
-        ? 'research'
-        : undefined;
+    const enabledMode = deepResearch && $researchEnabled ? 'research' : undefined;
     onSend(trimmed || ' ', fileIds, uploaded, enabledMode);
-    modeHint = 'auto';
+    deepResearch = false;
+    plusMenuOpen = false;
 
     for (const att of attachedFiles) {
       if (att.preview) URL.revokeObjectURL(att.preview);
@@ -209,13 +263,15 @@
     }
   }
 
-  function getFileIcon(file: File): string {
-    if (file.type.startsWith('image/')) return '🖼';
-    if (file.type.startsWith('video/')) return '🎬';
-    if (file.type === 'application/pdf') return '📄';
-    if (file.type.includes('word') || file.type.includes('docx')) return '📝';
-    if (file.type.includes('csv') || file.type.includes('spreadsheet')) return '📊';
-    return '📎';
+  type FileIconKind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'file';
+
+  function getFileIcon(file: File): FileIconKind {
+    if (file.type.startsWith('image/')) return 'image';
+    if (file.type.startsWith('video/')) return 'video';
+    if (file.type === 'application/pdf') return 'pdf';
+    if (file.type.includes('word') || file.type.includes('docx')) return 'doc';
+    if (file.type.includes('csv') || file.type.includes('spreadsheet')) return 'sheet';
+    return 'file';
   }
 
   function formatSize(bytes: number): string {
@@ -236,7 +292,7 @@
 
 {#if voicePanelOpen && chatId}
   {#key chatId}
-    <div class="mx-auto max-w-4xl px-4 pt-2">
+    <div class="mx-auto max-w-3xl px-4 pt-2">
       <VoiceCallPanel {chatId} onClose={() => { voicePanelOpen = false; }} />
     </div>
   {/key}
@@ -247,15 +303,15 @@
   class="relative px-4 pb-4 pt-2 {variant === 'start' ? 'quip-home-composer' : ''}"
   aria-label="Chat input"
 >
-  <div class="max-w-4xl mx-auto">
-    <div class="quip-glass-strong quip-composer-shell rounded-[20px]">
+  <div class="max-w-3xl mx-auto">
+    <div class="quip-composer-shell rounded-[20px]">
       <!-- Attachment preview strip -->
       {#if attachedFiles.length > 0}
-        <div class="flex gap-2 px-4 pt-3 pb-1 overflow-x-auto">
+        <div class="flex gap-2 px-3.5 pt-3 pb-1 overflow-x-auto">
           {#each attachedFiles as att, i}
             <div class="relative group flex-shrink-0">
               {#if att.preview}
-                <div class="w-16 h-16 rounded-lg overflow-hidden border border-outline/30 bg-elevated/50">
+                <div class="w-16 h-16 rounded-lg overflow-hidden border border-outline/40 bg-elevated">
                   <img src={att.preview} alt={att.file.name} class="w-full h-full object-cover" />
                   {#if att.uploading}
                     <div class="absolute inset-0 bg-black/50 flex items-center justify-center rounded-lg">
@@ -264,22 +320,37 @@
                   {/if}
                   {#if att.error}
                     <div class="absolute inset-0 bg-red-500/50 flex items-center justify-center rounded-lg">
-                      <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                      <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
                     </div>
                   {/if}
                 </div>
               {:else}
-                <div class="flex items-center gap-2 px-3 py-2 rounded-lg border border-outline/30 bg-elevated/50 max-w-48">
-                  <span class="text-lg">{getFileIcon(att.file)}</span>
+                {@const iconKind = getFileIcon(att.file)}
+                <div class="flex items-center gap-2 px-3 py-2 rounded-lg border border-outline/40 bg-elevated max-w-48">
+                  <svg class="w-4 h-4 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    {#if iconKind === 'image'}
+                      <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>
+                    {:else if iconKind === 'video'}
+                      <rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/>
+                    {:else if iconKind === 'pdf'}
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="M9 11h3"/>
+                    {:else if iconKind === 'doc'}
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/>
+                    {:else if iconKind === 'sheet'}
+                      <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/>
+                    {:else}
+                      <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>
+                    {/if}
+                  </svg>
                   <div class="min-w-0 flex-1">
                     <div class="text-xs font-medium truncate text-foreground">{att.file.name}</div>
                     <div class="text-[10px] text-muted">{formatSize(att.file.size)}</div>
                   </div>
                   {#if att.uploading}
-                    <div class="w-4 h-4 border-2 border-outline border-t-slate-300 rounded-full animate-spin flex-shrink-0"></div>
+                    <div class="w-4 h-4 border-2 border-outline border-t-foreground rounded-full animate-spin flex-shrink-0"></div>
                   {/if}
                   {#if att.error}
-                    <svg class="w-4 h-4 text-red-500 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                    <svg class="w-4 h-4 shrink-0" style="color: var(--quip-error);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
                   {/if}
                 </div>
               {/if}
@@ -289,7 +360,7 @@
                 onclick={() => removeAttachment(i)}
                 aria-label="Remove attachment"
               >
-                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
           {/each}
@@ -297,10 +368,10 @@
       {/if}
 
       <!-- Textarea -->
-      <div class="px-4 pt-3 pb-2">
+      <div class="px-3.5 pt-3 pb-1">
         <textarea
           id="chat-input"
-          class="quip-composer-textarea w-full min-h-[44px] max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-relaxed"
+          class="quip-composer-textarea w-full min-h-[40px] max-h-[200px] resize-none bg-transparent border-none focus:outline-none text-sm leading-relaxed"
           style="color: var(--quip-text); --tw-placeholder-opacity: 1"
           placeholder={isDragOver ? $t('chat.dropFiles') : (variant === 'chat' ? $t('chat.replyPlaceholder') : $t('home.startChat'))}
           bind:value={text}
@@ -311,72 +382,68 @@
       </div>
 
       <!-- Action bar -->
-      <div class="flex items-center justify-between px-3 pb-3">
-        <div class="flex items-center gap-2 min-w-0">
-          {#if $searchEnabled || $researchEnabled}
-            <div class="quip-mode-toggle" role="group" aria-label={$t('chat.responseMode')}>
-              <button
-                type="button"
-                class="quip-mode-option {modeHint === 'auto' ? 'is-active' : ''}"
-                aria-pressed={modeHint === 'auto'}
-                onclick={() => (modeHint = 'auto')}
-                disabled={$isStreaming}
-              >
-                {$t('chat.mode_auto')}
-              </button>
-              {#if $searchEnabled}
-                <button
-                  type="button"
-                  class="quip-mode-option {modeHint === 'search' ? 'is-active' : ''}"
-                  aria-pressed={modeHint === 'search'}
-                  title={$t('chat.searchModeHint')}
-                  onclick={() => (modeHint = modeHint === 'search' ? 'auto' : 'search')}
-                  disabled={$isStreaming}
-                >
-                  {$t('chat.mode_search')}
-                </button>
-              {/if}
-              {#if $researchEnabled}
-                <button
-                  type="button"
-                  class="quip-mode-option {modeHint === 'research' ? 'is-active' : ''}"
-                  aria-pressed={modeHint === 'research'}
-                  title={$t('research.mode')}
-                  onclick={() => (modeHint = modeHint === 'research' ? 'auto' : 'research')}
-                  disabled={$isStreaming}
-                >
-                  {$t('research.mode')}
-                </button>
-              {/if}
-            </div>
-          {/if}
-          {#if chatId && variant === 'chat' && $voiceEnabled}
+      <div class="flex items-center justify-between gap-2 pl-3.5 pr-3 pb-2 pt-1">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <!-- + button (opens popover when researchEnabled, direct file picker otherwise) -->
+          <div class="relative shrink-0" bind:this={plusMenuWrapperEl}>
             <button
               type="button"
-              class="p-2 rounded-lg quip-icon-btn active:scale-[0.92]"
-              onclick={() => { voicePanelOpen = !voicePanelOpen; }}
-              title={$t('voice.open')}
-              aria-label={$t('voice.open')}
-              aria-expanded={voicePanelOpen}
+              class="quip-composer-plus-btn"
+              onclick={handlePlusClick}
+              title={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
+              aria-label={$researchEnabled ? $t('chat.addMenu') : $t('chat.attach')}
+              aria-haspopup={$researchEnabled ? 'menu' : undefined}
+              aria-expanded={$researchEnabled ? plusMenuOpen : undefined}
+              disabled={$isStreaming}
             >
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.37a16 16 0 0 0 6 6l.91-.91a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62a2 2 0 0 1 1.72 2.29z"/>
+              <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
             </button>
-          {/if}
-          <!-- Paperclip -->
-          <button
-            type="button"
-            class="p-2 rounded-lg quip-icon-btn active:scale-[0.92]"
-            onclick={() => fileInputEl.click()}
-            title={$t('chat.attach')}
-            aria-label={$t('chat.attach')}
-            disabled={$isStreaming}
-          >
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
-            </svg>
-          </button>
+            {#if plusMenuOpen && $researchEnabled}
+              <div
+                class="quip-composer-popover absolute bottom-full left-0 mb-2 w-64 flex flex-col gap-0.5"
+                role="menu"
+                aria-label={$t('chat.addMenu')}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-labelledby={attachLabelId}
+                  aria-describedby={attachHintId}
+                  class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
+                  onclick={handleAttachFromMenu}
+                >
+                  <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
+                  </svg>
+                  <span class="min-w-0 flex flex-col">
+                    <span id={attachLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('chat.attach')}</span>
+                    <span id={attachHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('chat.attachFilesHint')}</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-labelledby={researchLabelId}
+                  aria-describedby={researchHintId}
+                  class="flex items-start gap-2.5 w-full px-2.5 py-2 rounded-[10px] text-left transition-colors quip-theme-hover cursor-pointer"
+                  onclick={handleDeepResearchFromMenu}
+                >
+                  <svg class="w-4 h-4 mt-0.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="7"/>
+                    <path d="m21 21-4.35-4.35"/>
+                  </svg>
+                  <span class="min-w-0 flex flex-col">
+                    <span id={researchLabelId} class="text-[13px] font-medium leading-tight text-foreground">{$t('research.mode')}</span>
+                    <span id={researchHintId} class="text-[11px] leading-tight mt-0.5 text-muted">{$t('research.modeHint')}</span>
+                  </span>
+                </button>
+              </div>
+            {/if}
+          </div>
+
           <input
             type="file"
             multiple
@@ -386,11 +453,52 @@
             accept="*/*"
           />
 
+          {#if deepResearch && $researchEnabled}
+            <div
+              class="inline-flex items-center gap-1.5 h-7 pl-2.5 pr-1.5 rounded-full text-xs font-medium shrink-0"
+              style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border-strong); color: var(--quip-text);"
+            >
+              <svg class="w-3.5 h-3.5 shrink-0" style="color: var(--quip-text-dim);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="7"/>
+                <path d="m21 21-4.35-4.35"/>
+              </svg>
+              <span class="whitespace-nowrap">{$t('research.mode')}</span>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center w-4 h-4 rounded-full transition-colors quip-theme-hover cursor-pointer"
+                style="color: var(--quip-text-dim);"
+                onclick={() => (deepResearch = false)}
+                aria-label={$t('common.close')}
+                title={$t('common.close')}
+                disabled={$isStreaming}
+              >
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"/>
+                  <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+          {/if}
 
+          {#if chatId && variant === 'chat' && $voiceEnabled}
+            <button
+              type="button"
+              class="w-[30px] h-[30px] inline-flex items-center justify-center rounded-full quip-icon-btn active:scale-[0.92] shrink-0"
+              onclick={() => { voicePanelOpen = !voicePanelOpen; }}
+              title={$t('voice.open')}
+              aria-label={$t('voice.open')}
+              aria-expanded={voicePanelOpen}
+            >
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.78.62 2.63a2 2 0 0 1-.45 2.11L8 9.37a16 16 0 0 0 6 6l.91-.91a2 2 0 0 1 2.11-.45c.85.29 1.73.5 2.63.62a2 2 0 0 1 1.72 2.29z"/>
+              </svg>
+            </button>
+          {/if}
         </div>
 
-        <!-- Send / Stop -->
-        <div class="flex items-center gap-2">
+        <!-- Model selector & Send / Stop -->
+        <div class="flex items-center gap-1.5 shrink-0 min-w-0">
+          <ModelSelector variant="composer" />
           {#if $isStreaming}
             <button
               type="button"
@@ -399,7 +507,7 @@
               title={$t('chat.stopGeneration')}
               aria-label={$t('chat.stopGeneration')}
             >
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
             </button>
           {:else}
             <button
@@ -408,7 +516,7 @@
               disabled={(!text.trim() && !attachedFiles.some((a) => a.uploaded)) || attachedFiles.some((a) => a.uploading || a.error)}
               aria-label={$t('chat.sendMessage')}
             >
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
             </button>
           {/if}
         </div>
