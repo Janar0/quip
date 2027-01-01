@@ -30,7 +30,78 @@
   background: var(--quip-hover);
 }
 
-/* ── Typing indicator dots ─────────────────────────────────────────── */
+/* ── Animated thinking indicator & message entrance ────────────────── */
+@keyframes quip-orb-pulse {
+  0%, 100% {
+    transform: scale(0.84);
+    opacity: 0.65;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--quip-stream-accent, #6382ff) 45%, transparent);
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+    box-shadow: 0 0 12px 3px color-mix(in srgb, var(--quip-stream-accent, #6382ff) 32%, transparent);
+  }
+}
+@keyframes quip-shimmer-text {
+  0% { background-position: 140% 50%; }
+  100% { background-position: -40% 50%; }
+}
+@keyframes quip-msg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.quip-thinking-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.quip-thinking-orb {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--quip-stream-accent, #6382ff);
+  animation: quip-orb-pulse 1.7s var(--quip-ease-out) infinite;
+  flex-shrink: 0;
+}
+.quip-thinking-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--quip-text-muted);
+  background: linear-gradient(
+    90deg,
+    var(--quip-text-muted) 0%,
+    var(--quip-text) 48%,
+    var(--quip-text-muted) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: quip-shimmer-text 2.1s linear infinite;
+}
+.quip-msg-enter {
+  animation: quip-msg-enter 240ms var(--quip-ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-thinking-orb,
+  .quip-thinking-text,
+  .quip-msg-enter {
+    animation: none;
+  }
+  .quip-thinking-text {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+/* ── Typing indicator dots (legacy compat) ─────────────────────────── */
 @keyframes typing-dot {
   0%, 60%, 100% { opacity: 0.2; transform: scale(0.7); }
   30% { opacity: 1; transform: scale(1); }

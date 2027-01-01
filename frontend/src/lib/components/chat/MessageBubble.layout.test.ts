@@ -1,9 +1,13 @@
 import { cleanup, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import MessageBubble from './MessageBubble.svelte';
-import type { MessageInfo } from '$lib/stores/chat';
+import { isStreaming, messages, type MessageInfo } from '$lib/stores/chat';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  isStreaming.set(false);
+  messages.set([]);
+});
 
 function makeAssistantMessage(overrides: Partial<MessageInfo> = {}): MessageInfo {
   return {
@@ -48,5 +52,20 @@ describe('MessageBubble layout', () => {
 
     expect(container.querySelector('.prose')).not.toBeNull();
     expect(container.querySelector('.prose-invert')).toBeNull();
+  });
+
+  it('renders the animated thinking indicator while waiting for the first streamed token', () => {
+    const pending = makeAssistantMessage({ id: 'streaming', content: '' });
+    messages.set([pending]);
+    isStreaming.set(true);
+
+    const { container } = render(MessageBubble, {
+      props: { message: pending },
+    });
+
+    const indicator = container.querySelector('.quip-thinking-indicator');
+    expect(indicator).not.toBeNull();
+    expect(indicator?.querySelector('.quip-thinking-orb')).not.toBeNull();
+    expect(indicator?.textContent).toContain('chat.thinking');
   });
 });

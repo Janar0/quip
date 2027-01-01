@@ -32,8 +32,7 @@ export default defineConfig({
 			clientFiles: [
 				'./src/routes/+layout.svelte',
 				'./src/routes/(app)/+layout.svelte',
-				'./src/routes/(app)/chat/+page.svelte',
-				'./src/routes/(app)/chat/[id]/+page.svelte',
+				'./src/routes/(app)/chat/[[id]]/+page.svelte',
 				'./src/lib/components/chat/ChatPane.svelte',
 				'./src/lib/components/chat/MessageBubble.svelte',
 			],

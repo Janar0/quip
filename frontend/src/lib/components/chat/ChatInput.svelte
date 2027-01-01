@@ -304,7 +304,7 @@
   aria-label="Chat input"
 >
   <div class="max-w-3xl mx-auto">
-    <div class="quip-composer-shell rounded-[20px]">
+    <div class="quip-composer-shell rounded-[24px] {$isStreaming && variant === 'chat' ? 'is-streaming' : ''}">
       <!-- Attachment preview strip -->
       {#if attachedFiles.length > 0}
         <div class="flex gap-2 px-3.5 pt-3 pb-1 overflow-x-auto">

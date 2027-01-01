@@ -32,7 +32,7 @@ describe('Variant C tonal design system', () => {
     expect(existsSync(resolve(cwd(), 'src/lib/styles/theme-polish.css'))).toBe(false);
   });
 
-  it('defines opaque Variant C surfaces, --text-scaling: 1, and >= 4.5:1 contrast in both themes', () => {
+  it('defines opaque Variant C surfaces, halo tokens, --text-scaling: 1, and >= 4.5:1 contrast in both themes', () => {
     const themeCss = read('src/lib/styles/theme.css');
     expect(themeCss).toContain('--text-scaling: 1;');
 
@@ -44,6 +44,9 @@ describe('Variant C tonal design system', () => {
       expect(token(themeCss, theme, '--quip-bg-raised')).toBe(raised);
       expect(token(themeCss, theme, '--quip-bg-elevated')).toMatch(/^#[0-9a-f]{6}$/i);
       expect(token(themeCss, theme, '--quip-sidebar-bg')).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(token(themeCss, theme, '--quip-halo-1')).toBeTruthy();
+      expect(token(themeCss, theme, '--quip-halo-2')).toBeTruthy();
+      expect(token(themeCss, theme, '--quip-stream-accent')).toBeTruthy();
 
       expect(contrast(token(themeCss, theme, '--quip-text'), bg)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(token(themeCss, theme, '--quip-text-dim'), raised)).toBeGreaterThanOrEqual(4.5);
@@ -72,6 +75,10 @@ describe('Variant C tonal design system', () => {
     expect(componentsCss).toContain('.quip-chat-pane');
     expect(componentsCss).toContain('@container chat-pane (min-width: 900px)');
     expect(componentsCss).toContain('.quip-activity-quiet');
+    expect(componentsCss).toContain('.quip-start-halo');
+    expect(componentsCss).toContain('.quip-composer-shell.is-streaming');
+    expect(baseCss).toContain('.quip-thinking-indicator');
+    expect(baseCss).toContain('.quip-msg-enter');
   });
 
   it('removes legacy model pill/picker, anchor clipping, and matches sidebar row action fade', () => {

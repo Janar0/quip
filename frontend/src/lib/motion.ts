@@ -8,6 +8,6 @@ export const easeOut = cubicOut;
 export const easeSpring = backOut;
 
 export function prm(duration: number): number {
-  if (typeof window === 'undefined') return duration;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return duration;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : duration;
 }

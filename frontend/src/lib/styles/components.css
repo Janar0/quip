@@ -163,20 +163,121 @@ a.preset-outlined:hover {
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
+/* ── Variant C Start Halo (Gemini-inspired focused radial glow) ────── */
+@keyframes quip-halo-breathe {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.06) translate3d(0, -6px, 0);
+  }
+}
+.quip-start-halo {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 420ms var(--quip-ease-out);
+}
+.quip-start-halo.is-active {
+  opacity: 0.92;
+}
+.quip-start-halo::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(920px, 125vw);
+  height: min(540px, 72vh);
+  transform: translate(-50%, -50%);
+  background:
+    radial-gradient(ellipse 52% 46% at 50% 52%, var(--quip-halo-1) 0%, transparent 70%),
+    radial-gradient(ellipse 68% 58% at 46% 48%, var(--quip-halo-2) 0%, transparent 74%),
+    radial-gradient(ellipse 76% 62% at 56% 56%, var(--quip-halo-3) 0%, transparent 78%);
+  filter: blur(28px);
+  animation: quip-halo-breathe 14s ease-in-out infinite;
+  transition: transform 480ms var(--quip-ease-out), opacity 420ms var(--quip-ease-out);
+}
+.quip-chat-pane:has(.quip-composer-shell:focus-within) .quip-start-halo.is-active {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-start-halo::before {
+    animation: none;
+  }
+}
+
 /* ── Unified Composer ──────────────────────────────────────────────── */
+@keyframes quip-stream-sweep {
+  0% { background-position: 180% 0; }
+  100% { background-position: -80% 0; }
+}
 .quip-composer-shell {
+  position: relative;
   background: var(--quip-bg-raised);
   border: 1px solid var(--quip-border-strong);
-  border-radius: 20px;
+  border-radius: 24px;
   box-shadow: inset 0 1px 0 var(--quip-surface-highlight), var(--quip-shadow-elevated);
-  transition: border-color var(--quip-d-1) ease, box-shadow var(--quip-d-1) ease;
+  transition: border-color var(--quip-d-2) ease, box-shadow var(--quip-d-2) ease, background-color var(--quip-d-2) ease;
+}
+.quip-home-composer .quip-composer-shell {
+  background: color-mix(in srgb, var(--quip-bg-raised) 90%, transparent);
+  border-color: color-mix(in srgb, var(--quip-text) 16%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--quip-text) 10%, transparent),
+    0 18px 46px -18px rgba(0, 0, 0, 0.65);
+}
+[data-theme='quip-light'] .quip-home-composer .quip-composer-shell {
+  background: color-mix(in srgb, var(--quip-bg-raised) 94%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 14px 36px -16px rgba(30, 41, 90, 0.16);
 }
 .quip-composer-shell:focus-within {
-  border-color: color-mix(in srgb, var(--quip-text) 28%, transparent);
+  border-color: color-mix(in srgb, var(--quip-text) 26%, transparent);
   box-shadow:
     inset 0 1px 0 var(--quip-surface-highlight),
-    0 0 0 1px color-mix(in srgb, var(--quip-text) 12%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--quip-stream-accent) 28%, transparent),
     var(--quip-shadow-elevated);
+}
+.quip-composer-shell::before {
+  content: '';
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: -1px;
+  height: 1.5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--quip-stream-accent) 30%, transparent) 22%,
+    var(--quip-stream-accent) 50%,
+    color-mix(in srgb, var(--quip-stream-accent) 30%, transparent) 78%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  transition: opacity 320ms var(--quip-ease-out);
+}
+.quip-composer-shell.is-streaming {
+  border-color: color-mix(in srgb, var(--quip-stream-accent) 42%, var(--quip-border-strong));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--quip-stream-accent) 22%, var(--quip-surface-highlight)),
+    0 0 24px -10px color-mix(in srgb, var(--quip-stream-accent) 36%, transparent),
+    var(--quip-shadow-elevated);
+}
+.quip-composer-shell.is-streaming::before {
+  opacity: 1;
+  animation: quip-stream-sweep 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quip-composer-shell.is-streaming::before {
+    animation: none;
+  }
 }
 .quip-composer-textarea {
   field-sizing: content;

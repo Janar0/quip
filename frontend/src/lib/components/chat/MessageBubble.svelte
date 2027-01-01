@@ -508,8 +508,9 @@
       {/snippet}
 
       {#if isStreamingEmpty}
-        <div class="typing-dots py-1">
-          <span></span><span></span><span></span>
+        <div class="quip-thinking-indicator py-1.5" role="status" aria-live="polite">
+          <span class="quip-thinking-orb" aria-hidden="true"></span>
+          <span class="quip-thinking-text">{$t('chat.thinking')}</span>
         </div>
       {:else if hasContentBlocks}
         <!-- ═══ INLINE CONTENT BLOCKS — tools/results appear in stream order ═══ -->

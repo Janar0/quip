@@ -1,28 +1,47 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
+import { currentUser } from '$lib/stores/auth';
 import { activeChat, chatList, isLoading, isStreaming, messages, searchEnabled, selectedModel } from '$lib/stores/chat';
 import { modelList, modelsLoaded } from '$lib/stores/models';
 
+const mockState = vi.hoisted(() => ({
+  page: { params: { id: 'chat-42' } as { id?: string }, url: new URL('http://localhost/chat/chat-42') },
+  replaceState: vi.fn(),
+  goto: vi.fn(),
+}));
+
 vi.mock('$app/state', () => ({
-  page: { params: { id: 'chat-42' }, url: new URL('http://localhost/chat/chat-42') },
+  get page() {
+    return mockState.page;
+  },
+}));
+
+vi.mock('$app/navigation', () => ({
+  replaceState: (...args: unknown[]) => mockState.replaceState(...args),
+  goto: (...args: unknown[]) => mockState.goto(...args),
 }));
 
 import ChatRoute from './+page.svelte';
 import { loadChat } from '$lib/api/chats';
 
-describe('existing chat route auto mode', () => {
+describe('unified /chat/[[id]] route', () => {
   beforeEach(() => {
+    mockState.replaceState.mockReset();
+    mockState.goto.mockReset();
     if (!Element.prototype.animate) {
       Object.defineProperty(Element.prototype, 'animate', {
         configurable: true,
         value: () => ({ cancel() {}, finish() {}, pause() {}, play() {}, reverse() {}, finished: Promise.resolve() }),
       });
     }
-    activeChat.set({
-      id: 'chat-42', workspace_id: 'workspace-42', title: 'Existing chat', model: 'test/model',
-      pinned: false, created_at: '', updated_at: '',
+    currentUser.set({
+      id: 'user-1',
+      email: 'janaro@quip.dev',
+      username: 'janaro',
+      name: 'Janaro Smith',
+      role: 'admin',
+      profile_image_url: null,
     });
     messages.set([]);
     chatList.set([]);
@@ -42,6 +61,7 @@ describe('existing chat route auto mode', () => {
 
   afterEach(() => {
     cleanup();
+    currentUser.set(null);
     activeChat.set(null);
     messages.set([]);
     chatList.set([]);
@@ -53,7 +73,13 @@ describe('existing chat route auto mode', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sends in auto mode without mode_hint and restores its mocked persisted search result', async () => {
+  it('sends in auto mode without mode_hint on an existing chat and restores persisted search results', async () => {
+    mockState.page = { params: { id: 'chat-42' }, url: new URL('http://localhost/chat/chat-42') };
+    activeChat.set({
+      id: 'chat-42', workspace_id: 'workspace-42', title: 'Existing chat', model: 'test/model',
+      pinned: false, created_at: '', updated_at: '',
+    });
+
     const searchResult = {
       status: 'partial',
       results: [{ title: 'Mock source', url: 'https://example.test/source', snippet: 'Mock evidence' }],
@@ -100,8 +126,6 @@ describe('existing chat route auto mode', () => {
       if (path.startsWith('/api/chats?')) return new Response('[]');
       if (path === '/api/chats/chat-42') {
         chatReads += 1;
-        // The initial existing-chat load predates this request; only the
-        // subsequent reload should contain the newly streamed assistant turn.
         const initialChat = { ...savedChat, messages: [] };
         return new Response(JSON.stringify(chatReads === 1 ? initialChat : savedChat));
       }
@@ -143,5 +167,50 @@ describe('existing chat route auto mode', () => {
       content: 'A source-grounded answer with a partial retrieval note.',
       toolExecutions: [{ status: 'completed', result: { status: 'partial' } }],
     });
+  });
+
+  it('keeps the same composer mounted and updates the URL via replaceState without mid-stream loadChat on first send', async () => {
+    mockState.page = { params: {}, url: new URL('http://localhost/chat') };
+    activeChat.set(null);
+
+    const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+    const stream = [
+      event('chat', { chat_id: 'new-chat-99', user_message_id: 'u-99', message_id: 'a-99' }),
+      event('content', { text: 'Seamless reply!' }),
+      event('title', { title: 'Seamless Title', emoji: '✨' }),
+    ].join('');
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === '/api/chat/completions') return new Response(stream);
+      if (path.startsWith('/api/chats?')) return new Response('[]');
+      if (path === '/api/chats/new-chat-99') {
+        throw new Error('loadChat must not fire mid-stream when adopting a newly created chat');
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(ChatRoute);
+
+    // Start screen renders active halo and personal greeting.
+    const halo = container.querySelector('.quip-start-halo');
+    expect(halo?.classList.contains('is-active')).toBe(true);
+    expect(container.querySelector('header')).toBeNull();
+
+    const composerBefore = screen.getByRole('textbox');
+    await fireEvent.input(composerBefore, { target: { value: 'Hello seamless chat' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'chat.sendMessage' }));
+
+    await waitFor(() => {
+      expect(mockState.replaceState).toHaveBeenCalledWith('/chat/new-chat-99', {});
+      expect(get(messages).find((m) => m.id === 'a-99')?.content).toBe('Seamless reply!');
+    });
+
+    // Exact same <textarea> node stayed mounted through start -> streaming -> URL sync!
+    expect(screen.getByRole('textbox')).toBe(composerBefore);
+    expect(halo?.classList.contains('is-active')).toBe(false);
+    expect(mockState.goto).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/chats/new-chat-99')).toBe(false);
   });
 });
