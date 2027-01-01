@@ -69,4 +69,35 @@ describe('buildThread', () => {
   it('handles empty messages', () => {
     expect(buildThread([], {})).toEqual([]);
   });
+
+  it('renders partial >200 window whose oldest message has an unloaded parent_id', () => {
+    const base = Date.parse('2027-01-01T00:00:00.000Z');
+    const windowMessages: MessageInfo[] = Array.from({ length: 205 }, (_, i) => ({
+      id: `m-${i + 50}`,
+      chat_id: 'chat-1',
+      parent_id: i === 0 ? 'm-49-unloaded' : `m-${i + 49}`,
+      role: i % 2 === 0 ? 'user' : 'assistant',
+      content: `msg-${i + 50}`,
+      created_at: new Date(base + i * 1000).toISOString(),
+    }));
+
+    const thread = buildThread(windowMessages, {});
+    expect(thread).toHaveLength(205);
+    expect(thread[0].id).toBe('m-50');
+    expect(thread[204].id).toBe('m-254');
+  });
+
+  it('bridges children across hidden role="tool" anchor without losing descendants', () => {
+    const base = Date.parse('2027-01-01T00:00:00.000Z');
+    const messages: MessageInfo[] = [
+      { ...msg('u1', null, 'user'), created_at: new Date(base).toISOString() },
+      { ...msg('tool1', 'u1', 'tool'), created_at: new Date(base + 1000).toISOString() },
+      { ...msg('a1', 'tool1', 'assistant'), created_at: new Date(base + 2000).toISOString() },
+      { ...msg('u2', 'a1', 'user'), created_at: new Date(base + 3000).toISOString() },
+    ];
+
+    const thread = buildThread(messages, {});
+    expect(thread.map((m) => m.id)).toEqual(['u1', 'tool1', 'a1', 'u2']);
+    expect(thread.filter((m) => m.role !== 'tool').map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
+  });
 });

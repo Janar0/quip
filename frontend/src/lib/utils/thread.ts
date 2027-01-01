@@ -30,18 +30,18 @@ export function buildThread(
 ): ThreadMessage[] {
   if (messages.length === 0) return [];
 
-  // Group children by parent_id
+  // Group children by parent_id; treat unloaded parents as roots in partial windows
+  const loadedIds = new Set(messages.map((m) => m.id));
   const childrenOf = new Map<string, MessageInfo[]>();
   const roots: MessageInfo[] = [];
 
   for (const msg of messages) {
-    const pid = msg.parent_id ?? '__root__';
-    if (pid === '__root__' || !msg.parent_id) {
+    if (!msg.parent_id || !loadedIds.has(msg.parent_id)) {
       roots.push(msg);
     } else {
-      const siblings = childrenOf.get(pid) ?? [];
+      const siblings = childrenOf.get(msg.parent_id) ?? [];
       siblings.push(msg);
-      childrenOf.set(pid, siblings);
+      childrenOf.set(msg.parent_id, siblings);
     }
   }
 
@@ -68,11 +68,15 @@ export function buildThread(
 
   // Start with roots — group them as siblings
   if (roots.length > 0) {
-    const selectedRoot = selections['__root__']
-      ? roots.find((r) => r.id === selections['__root__'])
-      : roots[roots.length - 1];
-    const root = selectedRoot ?? roots[roots.length - 1];
     const rootIds = roots.map((r) => r.id);
+    const selectedRootId =
+      selections['__root__'] ??
+      roots
+        .map((r) => (r.parent_id ? selections[r.parent_id] : undefined))
+        .find((id) => id && rootIds.includes(id));
+    const root =
+      (selectedRootId ? roots.find((r) => r.id === selectedRootId) : undefined) ??
+      roots[roots.length - 1];
     const rootBranchDepth = roots.length > 1 ? 1 : 0;
 
     thread.push({

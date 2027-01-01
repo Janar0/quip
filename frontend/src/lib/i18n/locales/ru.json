@@ -42,6 +42,7 @@
   "sidebar.confirmDeleteMsg": "Это действие нельзя отменить.",
   "confirm.delete": "Удалить",
   "chat.scrollToBottom": "Вниз",
+  "chat.loadEarlier": "Загрузить более ранние сообщения",
   "chat.export": "Экспорт",
   "chat.exportJSON": "Экспорт JSON",
   "chat.exportMarkdown": "Экспорт Markdown",

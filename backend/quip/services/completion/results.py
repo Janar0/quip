@@ -1,5 +1,6 @@
 """Accumulation and persistence of a provider stream, shared by send and regenerate."""
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 
@@ -92,7 +93,7 @@ class StreamResult:
             self.search_images = self.search_images[:10]
 
     async def persist(self, save, *, message_id, chat_id, user_id, model):
-        if self.content:
+        if self.content or self.reasoning or self.tool_executions:
             await save(
                 message_id,
                 chat_id,
@@ -107,19 +108,30 @@ class StreamResult:
 
     async def stream(self, frames, *, prompt, save, message_id, chat_id, user_id):
         """Preserve SSE order, including yielding errors before saving partial output."""
-        async for frame in frames:
-            event_type, data = _parse_sse_frame(frame)
-            self.accumulate(event_type, data)
-            if event_type == "error":
-                self.failed = True
-                if prompt.search_mode and self.content:
-                    self.content = append_retrieved_sources(self.content, self.tool_executions, prompt.locale)
-                    yield sse_event("content", {"text": self.content})
-                yield frame
-                await self.persist(save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model)
-                return
-            if not (prompt.search_mode and event_type == "content"):
-                yield frame
+        persisted = False
+        try:
+            async for frame in frames:
+                event_type, data = _parse_sse_frame(frame)
+                self.accumulate(event_type, data)
+                if event_type == "error":
+                    self.failed = True
+                    if prompt.search_mode and self.content:
+                        self.content = append_retrieved_sources(self.content, self.tool_executions, prompt.locale)
+                        yield sse_event("content", {"text": self.content})
+                    yield frame
+                    await self.persist(
+                        save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model
+                    )
+                    persisted = True
+                    return
+                if not (prompt.search_mode and event_type == "content"):
+                    yield frame
+        except (asyncio.CancelledError, GeneratorExit):
+            if not persisted and (self.content or self.reasoning or self.tool_executions):
+                await asyncio.shield(
+                    self.persist(save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model)
+                )
+            raise
         if not self.content and self.reasoning:
             self.content = self.reasoning
             self.reasoning = ""
@@ -132,3 +144,4 @@ class StreamResult:
         if self.usage:
             await fetch_generation_cost(prompt.api_key, self.usage)
         await self.persist(save, message_id=message_id, chat_id=chat_id, user_id=user_id, model=prompt.model)
+        persisted = True

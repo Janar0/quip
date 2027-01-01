@@ -14,6 +14,7 @@ export interface ChatInfo {
   created_at: string;
   updated_at: string;
   runs?: ChatRunInfo[];
+  has_more_messages?: boolean;
 }
 
 export interface ChatRunInfo {
@@ -134,6 +135,7 @@ const _storedModel = typeof localStorage !== 'undefined' ? localStorage.getItem(
 export const chatList = writable<ChatInfo[]>([]);
 export const activeChat = writable<ChatInfo | null>(null);
 export const messages = writable<MessageInfo[]>([]);
+export const hasMoreMessages = writable<boolean>(false);
 export const isStreaming = writable<boolean>(false);
 export const isLoading = writable<boolean>(false);
 export const selectedModel = writable<string>(_storedModel ?? '');

@@ -314,7 +314,12 @@ async def prepare_prompt(
     )
 
 
-async def determine_parent(db: AsyncSession, chat: Chat, branch_from_message_id: UUID | None) -> UUID | None:
+async def determine_parent(
+    db: AsyncSession,
+    chat: Chat,
+    branch_from_message_id: UUID | None,
+    explicit_parent_id: UUID | None = None,
+) -> UUID | None:
     if branch_from_message_id:
         result = await db.execute(
             select(Message).where(
@@ -324,6 +329,17 @@ async def determine_parent(db: AsyncSession, chat: Chat, branch_from_message_id:
         )
         source_msg = result.scalar_one_or_none()
         return source_msg.parent_id if source_msg else None
+    if explicit_parent_id is not None:
+        result = await db.execute(
+            select(Message.id).where(
+                Message.id == explicit_parent_id,
+                Message.chat_id == chat.id,
+            )
+        )
+        parent_id = result.scalar_one_or_none()
+        if parent_id is None:
+            raise HTTPException(status_code=400, detail="Parent message not found in chat")
+        return parent_id
     parent_ids_subq = select(Message.parent_id).where(
         Message.chat_id == chat.id,
         Message.parent_id.isnot(None),

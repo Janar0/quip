@@ -421,14 +421,16 @@ async def interrupt_active_runs(
             if (
                 metadata.get("schema_version") != 1
                 or not isinstance(task_kind, str)
-                or task_kind == "chat"
                 or (task_kinds is not None and task_kind not in task_kinds)
             ):
                 return None, {}, False
 
             owner_id = metadata.get("runner_owner_id")
             heartbeat = _parse_datetime(metadata.get("runner_heartbeat_at"))
-            if owner_id and heartbeat:
+            if task_kind == "chat":
+                if not owner_id or not heartbeat or heartbeat >= stale_before:
+                    return None, {}, False
+            elif owner_id and heartbeat:
                 if heartbeat >= stale_before:
                     return None, {}, False
             elif run.status == "queued" and not owner_id and not heartbeat:

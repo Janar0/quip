@@ -1,6 +1,6 @@
 import { processSSEStream, setStreamError } from './chat-stream';
 import { api } from '$lib/api/client';
-import { chatList, activeChat, activeChatId, messages, selectedModel, isLoading, searchEnabled, researchEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
+import { chatList, activeChat, activeChatId, messages, hasMoreMessages, selectedModel, isLoading, searchEnabled, researchEnabled, branchSelections, chatStreamKey, setActiveChatId, setChatStreamState, remapChatStreamState, type AttachmentInfo, type MessageInfo, restoreBranchSelections, clearBranchSelections, persistBranchSelections } from '$lib/stores/chat';
 import { buildThread } from '$lib/utils/thread';
 import { get, writable, type Writable } from 'svelte/store';
 import { t } from 'svelte-i18n';
@@ -95,6 +95,7 @@ export function enterNewChatView(): void {
   setActiveChatId(null);
   activeChat.set(null);
   messages.set([]);
+  hasMoreMessages.set(false);
   branchSelections.set({});
   isLoading.set(false);
   stopResearchPolling();
@@ -112,7 +113,39 @@ let chatOffset = 0;
 let hasMoreChats = true;
 let listVersion = 0;
 let loadingMore = false;
+let loadingEarlierMessages = false;
 let chatVersion = 0;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPersistedUuid(id: string | null | undefined): id is string {
+  return Boolean(id && id !== 'streaming' && !id.startsWith('temp-') && !id.startsWith('local-') && UUID_RE.test(id));
+}
+
+function mapServerMessages(
+  rawMessages: Record<string, unknown>[],
+  runs?: { status?: string; error?: string; assistant_message_id?: string | null }[],
+): MessageInfo[] {
+  const mappedMsgs = rawMessages.map((m) => {
+    const mapped: Record<string, unknown> = { ...m };
+    if (m.tool_calls && Array.isArray(m.tool_calls)) {
+      mapped.toolExecutions = m.tool_calls;
+      mapped.tool_calls = undefined;
+    }
+    if (m.search_images && Array.isArray(m.search_images)) {
+      mapped.searchImages = m.search_images;
+      mapped.search_images = undefined;
+    }
+    return mapped as unknown as MessageInfo;
+  });
+  for (const run of runs ?? []) {
+    if (run.status && ['failed', 'partial', 'interrupted'].includes(run.status) && run.error) {
+      const message = mappedMsgs.find((m) => m.id === run.assistant_message_id);
+      if (message) message.error = run.error;
+    }
+  }
+  return mappedMsgs;
+}
 
 export async function loadChats(): Promise<void> {
   const version = ++listVersion;
@@ -156,7 +189,10 @@ export async function loadMoreChats(): Promise<void> {
 }
 
 export async function loadChat(chatId: string, options: { background?: boolean } = {}): Promise<void> {
-  if (!options.background) setActiveChatId(chatId);
+  if (!options.background) {
+    setActiveChatId(chatId);
+    hasMoreMessages.set(false);
+  }
   const version = ++chatVersion;
   if (!options.background) isLoading.set(true);
   try {
@@ -170,25 +206,8 @@ export async function loadChat(chatId: string, options: { background?: boolean }
         await loadChats();
       }
       // Map tool_calls from DB to toolExecutions for UI, and search_images to searchImages
-      const msgs = (data.messages ?? []).map((m: Record<string, unknown>) => {
-        const mapped: Record<string, unknown> = { ...m };
-        if (m.tool_calls && Array.isArray(m.tool_calls)) {
-          mapped.toolExecutions = m.tool_calls;
-          mapped.tool_calls = undefined;
-        }
-        if (m.search_images && Array.isArray(m.search_images)) {
-          mapped.searchImages = m.search_images;
-          mapped.search_images = undefined;
-        }
-        return mapped;
-      });
+      const msgs = mapServerMessages(data.messages ?? [], data.runs);
       if (version !== chatVersion) return;
-      for (const run of data.runs ?? []) {
-        if (['failed', 'partial', 'interrupted'].includes(run.status) && run.error) {
-          const message = msgs.find((m: { id: string }) => m.id === run.assistant_message_id);
-          if (message) message.error = run.error;
-        }
-      }
       const streamContext = streamContextForChat(chatId);
       if (streamContext) {
         const localMessages = get(streamContext.messages);
@@ -229,11 +248,43 @@ export async function loadChat(chatId: string, options: { background?: boolean }
       if (version !== chatVersion) return;
       if (streamContext) streamContext.messages.set(msgs);
       else if (JSON.stringify(get(messages)) !== JSON.stringify(msgs)) messages.set(msgs);
+      hasMoreMessages.set(Boolean(data.has_more_messages));
       syncResearchPolling(chatId);
       if (!options.background) restoreBranchSelections(chatId);
     }
   } finally {
     if (version === chatVersion) isLoading.set(false);
+  }
+}
+
+export async function loadEarlierMessages(chatId: string): Promise<void> {
+  if (!get(hasMoreMessages) || loadingEarlierMessages || get(activeChatId) !== chatId) return;
+  const current = get(messages);
+  let oldestMs = Infinity;
+  for (const m of current) {
+    if (m.id === 'temp-user' || m.id === 'streaming' || m.id.startsWith('local-')) continue;
+    const ts = Date.parse(m.created_at);
+    if (Number.isFinite(ts) && ts < oldestMs) oldestMs = ts;
+  }
+  if (!Number.isFinite(oldestMs)) return;
+
+  loadingEarlierMessages = true;
+  const version = chatVersion;
+  try {
+    const res = await api(`/api/chats/${chatId}?before=${Math.floor(oldestMs)}`);
+    if (!res.ok || version !== chatVersion || get(activeChatId) !== chatId) return;
+    const data = await res.json();
+    if (version !== chatVersion || get(activeChatId) !== chatId) return;
+    const older = mapServerMessages(data.messages ?? [], data.runs);
+    const targetStore = streamContextForChat(chatId)?.messages ?? messages;
+    targetStore.update((existing) => {
+      const existingIds = new Set(existing.map((m) => m.id));
+      const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+      return uniqueOlder.length ? [...uniqueOlder, ...existing] : existing;
+    });
+    hasMoreMessages.set(Boolean(data.has_more_messages));
+  } finally {
+    loadingEarlierMessages = false;
   }
 }
 
@@ -382,11 +433,17 @@ export async function streamChat(
     ? uploadedFiles.map((f) => ({ file_id: f.id, filename: f.filename, file_type: f.file_type, content_type: f.content_type }))
     : undefined;
 
-  // Compute current thread tail so optimistic temps attach as a continuation
-  // rather than appearing as new root branches in the tree builder.
+  // Compute current thread tail (or edited message's parent) so optimistic
+  // temps attach in the right spot rather than appearing as new root branches.
   const currentMsgs = get(context.messages);
   const currentThread = buildThread(currentMsgs, get(branchSelections));
   const tailId = currentThread.length ? currentThread[currentThread.length - 1].id : null;
+  const branchTarget = branchFromMessageId
+    ? currentMsgs.find((m) => m.id === branchFromMessageId)
+    : undefined;
+  const optimisticParentId = branchFromMessageId
+    ? (branchTarget?.parent_id ?? null)
+    : tailId;
 
   // Add user message with temp ID
   context.messages.update((msgs) => [
@@ -396,7 +453,7 @@ export async function streamChat(
       chat_id: chatId ?? '',
       role: 'user' as const,
       content: text,
-      parent_id: tailId,
+      parent_id: optimisticParentId,
       created_at: new Date().toISOString(),
       ...(attachments ? { attachments } : {}),
     },
@@ -424,6 +481,7 @@ export async function streamChat(
     if (fileIds?.length) body.file_ids = fileIds;
     if (workspaceId) body.workspace_id = workspaceId;
     if (branchFromMessageId) body.branch_from_message_id = branchFromMessageId;
+    else if (isPersistedUuid(tailId)) body.parent_id = tailId;
     if (effectiveModeHint) body.mode_hint = effectiveModeHint;
 
     const res = await api('/api/chat/completions', {
@@ -445,6 +503,12 @@ export async function streamChat(
       const wasForegroundStream = chatStreamKey(get(activeChatId)) === context.key;
       if (readyIds.messageId) context.messageId = readyIds.messageId;
       if (readyIds.userMessageId) context.userMessageId = readyIds.userMessageId;
+      if (branchFromMessageId && readyIds.userMessageId && wasForegroundStream) {
+        const parentKey = optimisticParentId ?? '__root__';
+        branchSelections.update((s) => ({ ...s, [parentKey]: readyIds.userMessageId! }));
+        const targetChatId = readyIds.chatId ?? chatId;
+        if (targetChatId) persistBranchSelections(targetChatId);
+      }
       if (readyIds.chatId) {
         if (wasForegroundStream) setActiveChatId(readyIds.chatId);
         remapStreamContext(context, readyIds.chatId);
@@ -522,7 +586,14 @@ export async function regenerateMessage(chatId: string, messageId: string, model
     }
 
     await processSSEStream(res, (readyIds) => {
-      if (readyIds.messageId) context.messageId = readyIds.messageId;
+      if (readyIds.messageId) {
+        context.messageId = readyIds.messageId;
+        if (get(activeChatId) === chatId) {
+          const parentKey = parentId ?? '__root__';
+          branchSelections.update((s) => ({ ...s, [parentKey]: readyIds.messageId! }));
+          persistBranchSelections(chatId);
+        }
+      }
     }, context.messages);
   } catch (e) {
     if (!(e instanceof DOMException && e.name === 'AbortError')) {

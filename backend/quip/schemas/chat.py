@@ -91,6 +91,7 @@ class ChatRunResponse(BaseModel):
 class ChatWithMessages(ChatResponse):
     messages: list[MessageResponse] = Field(default_factory=list)
     runs: list[ChatRunResponse] = Field(default_factory=list)
+    has_more_messages: bool = False
 
 
 class CompletionRequest(BaseModel):
@@ -103,6 +104,7 @@ class CompletionRequest(BaseModel):
     file_ids: list[UUID] = Field(default_factory=list)  # attached file IDs
     mode_hint: str | None = None  # "auto" | "search" | "research"
     branch_from_message_id: UUID | None = None  # branch edit: create sibling of this message
+    parent_id: UUID | None = None  # reply on a specific branch leaf
     max_tokens: int | None = None  # optional max tokens for response generation
 
 

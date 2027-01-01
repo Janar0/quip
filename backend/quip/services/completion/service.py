@@ -16,7 +16,12 @@ from quip.models.chat import Chat, ChatRun, Message
 from quip.models.user import User
 from quip.routers.models import get_cached_model, get_default_model
 from quip.schemas.chat import CompletionRequest, RegenerateRequest
-from quip.services.completion.admission import admit_chat_turn
+from quip.services.chat_run_store import _refresh_runner_lease
+from quip.services.completion.admission import (
+    PROCESS_RUN_OWNER_ID,
+    admit_chat_turn,
+    chat_run_lease_metadata,
+)
 from quip.services.completion.attachments import copy_attachments_to_sandbox
 from quip.services.completion.history import HistoryService
 from quip.services.completion.preparation import (
@@ -58,6 +63,25 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 UPLOAD_DIR = None
+_CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS = 15
+
+
+def _resolve_chat_run_owner_and_factory(request):
+    app = getattr(request, "app", None)
+    state = getattr(app, "state", None)
+    manager = getattr(state, "chat_run_manager", None)
+    owner_id = getattr(manager, "owner_id", None) or getattr(manager, "_owner_id", None) or PROCESS_RUN_OWNER_ID
+    session_factory = getattr(manager, "session_factory", None) or async_session
+    return owner_id, session_factory
+
+
+async def _heartbeat_chat_run(session_factory, run_id: UUID, owner_id: str) -> None:
+    while True:
+        await asyncio.sleep(_CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS)
+        try:
+            await _refresh_runner_lease(session_factory, run_id=run_id, owner_id=owner_id)
+        except Exception:
+            logger.exception("Failed to refresh chat run lease for %s", run_id)
 
 
 async def _set_run_status(
@@ -126,9 +150,14 @@ def _stream_response(frames):
     )
 
 
-async def _tracked_generate(frames, run_id, db):
+async def _tracked_generate(frames, run_id, db, *, owner_id: str | None = None, session_factory=None):
     error_message = None
     terminal = False
+    heartbeat_task = (
+        asyncio.create_task(_heartbeat_chat_run(session_factory or async_session, run_id, owner_id))
+        if owner_id
+        else None
+    )
     try:
         async for frame in frames:
             event_type, event_data = _parse_sse_frame(frame)
@@ -150,6 +179,17 @@ async def _tracked_generate(frames, run_id, db):
         terminal = True
         yield sse_event("error", {"error": "Generation failed"})
     finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+        if hasattr(frames, "aclose"):
+            try:
+                await frames.aclose()
+            except Exception:
+                logger.exception("Failed to close stream generator for run %s", run_id)
         if not terminal:
             await _set_run_status(run_id, "cancelled", "Stream closed before completion", db)
 
@@ -171,15 +211,19 @@ async def _generate(prompt, *, chat_event, chat, user, request, identity_query=N
     )
     result = StreamResult()
     frames = orchestrator.run(chat_id=str(chat.id), user_id=user.id, max_rounds=8 if prompt.search_mode else 12)
-    async for frame in result.stream(
+    stream_gen = result.stream(
         frames,
         prompt=prompt,
         save=save_assistant_message,
         message_id=chat_event["message_id"],
         chat_id=str(chat.id),
         user_id=user.id,
-    ):
-        yield frame
+    )
+    try:
+        async for frame in stream_gen:
+            yield frame
+    finally:
+        await stream_gen.aclose()
     if result.failed:
         return
     if result.content:
@@ -341,7 +385,14 @@ class CompletionService:
         # rows. Finish that short transaction before document extraction.
         await db.commit()
 
-        user_parent_id = await CompletionService.determine_parent(db, chat, req.branch_from_message_id)
+        user_parent_id = await CompletionService.determine_parent(db, chat, req.branch_from_message_id, req.parent_id)
+        expected_parent_child_ids: frozenset[UUID] | None = None
+        if not is_new_chat and req.parent_id is not None and not req.branch_from_message_id:
+            child_rows = await db.execute(
+                select(Message.id).where(Message.chat_id == chat.id, Message.parent_id == req.parent_id)
+            )
+            expected_parent_child_ids = frozenset(child_rows.scalars().all())
+        runner_owner_id, heartbeat_factory = _resolve_chat_run_owner_and_factory(request)
 
         attachments = (
             await _load_attachments(req.file_ids, user.id, chat.id, chat.workspace_id, db) if req.file_ids else []
@@ -385,6 +436,8 @@ class CompletionService:
             effective_model=prompt.model,
             research_mode=research_mode,
             db=db,
+            runner_owner_id=runner_owner_id,
+            expected_parent_child_ids=expected_parent_child_ids,
         )
 
         await _copy_attachments_to_sandbox(user, chat, attachments, db)
@@ -432,7 +485,15 @@ class CompletionService:
                 "user_parent_id": user_parent_id_str,
             },
         )
-        return _stream_response(_tracked_generate(frames, run_id, db))
+        return _stream_response(
+            _tracked_generate(
+                frames,
+                run_id,
+                db,
+                owner_id=runner_owner_id,
+                session_factory=heartbeat_factory,
+            )
+        )
 
     @staticmethod
     async def regenerate(req: RegenerateRequest, request, user: User, db: AsyncSession):
@@ -482,13 +543,16 @@ class CompletionService:
         )
         db.add(new_msg)
         await db.flush()
+        runner_owner_id, heartbeat_factory = _resolve_chat_run_owner_and_factory(request)
+        started_at = datetime.now(UTC)
         run = ChatRun(
             chat_id=chat.id,
             user_id=user.id,
             assistant_message_id=new_msg.id,
             status="running",
             model=prompt.model,
-            started_at=datetime.now(UTC),
+            started_at=started_at,
+            run_metadata=chat_run_lease_metadata(runner_owner_id, now=started_at),
         )
         db.add(run)
         await db.flush()
@@ -504,4 +568,12 @@ class CompletionService:
             request=request,
             chat_event={"chat_id": chat_id_str, "message_id": new_msg_id, "run_id": str(run_id), "task_kind": "chat"},
         )
-        return _stream_response(_tracked_generate(frames, run_id, db))
+        return _stream_response(
+            _tracked_generate(
+                frames,
+                run_id,
+                db,
+                owner_id=runner_owner_id,
+                session_factory=heartbeat_factory,
+            )
+        )

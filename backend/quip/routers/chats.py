@@ -96,9 +96,11 @@ async def get_chat(
     q = select(Message).where(Message.chat_id == chat_id)
     if before is not None:
         q = q.where(Message.created_at < datetime.fromtimestamp(before / 1000, tz=UTC))
-    q = q.order_by(Message.created_at.desc()).limit(limit)
+    q = q.order_by(Message.created_at.desc()).limit(limit + 1)
     msgs = await db.execute(q)
     messages = list(msgs.scalars().all())
+    has_more = len(messages) > limit
+    messages = messages[:limit]
     messages.reverse()  # caller expects ascending order
     run_result = await db.execute(
         select(ChatRun)
@@ -122,6 +124,7 @@ async def get_chat(
         created_at=chat.created_at,
         updated_at=chat.updated_at,
         messages=[MessageResponse.model_validate(m) for m in messages],
+        has_more_messages=has_more,
         runs=[
             ChatRunResponse.model_validate(
                 {

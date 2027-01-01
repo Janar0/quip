@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { messages, isStreaming, branchSelections, activeChat, persistBranchSelections } from '$lib/stores/chat';
+  import { messages, hasMoreMessages, isStreaming, branchSelections, activeChat, persistBranchSelections } from '$lib/stores/chat';
+  import { loadEarlierMessages } from '$lib/api/chats';
   import { t } from 'svelte-i18n';
   import { buildThread, type ThreadMessage } from '$lib/utils/thread';
   import MessageBubble from './MessageBubble.svelte';
@@ -20,6 +21,7 @@
   let bottomSentinel: HTMLDivElement;
   let scrollBtn = $state<HTMLButtonElement>();
   let isAtBottom = $state(true);
+  let loadingEarlier = $state(false);
   let pointerSelecting = false;
   onMount(() => {
     const startSelection = (event: PointerEvent) => {
@@ -63,6 +65,25 @@
 
   // Build thread from messages + selections (selections in store, shared with streamChat)
   let thread = $derived(buildThread($messages, $branchSelections));
+  let visibleThread = $derived(thread.filter((m) => m.role !== 'tool'));
+
+  async function handleLoadEarlier() {
+    const cid = $activeChat?.id;
+    if (!cid || loadingEarlier) return;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    const prevScrollTop = container?.scrollTop ?? 0;
+    loadingEarlier = true;
+    try {
+      await loadEarlierMessages(cid);
+      await tick();
+      if (container) {
+        const delta = container.scrollHeight - prevScrollHeight;
+        if (delta > 0) container.scrollTop = prevScrollTop + delta;
+      }
+    } finally {
+      loadingEarlier = false;
+    }
+  }
 
   function selectSibling(parentId: string | null | undefined, siblingId: string) {
     const key = parentId ?? '__root__';
@@ -101,11 +122,23 @@
 
 <div bind:this={container} class="quip-message-scroller flex-1 min-h-0 overflow-y-auto pt-20 pb-6 relative" tabindex="-1">
   <div class="max-w-4xl mx-auto w-full space-y-8">
-    {#each thread as message, i (message.id)}
+    {#if $hasMoreMessages && $activeChat?.id}
+      <div class="flex justify-center">
+        <button
+          type="button"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg border border-outline/60 bg-elevated/60 hover:bg-elevated text-muted hover:text-foreground disabled:opacity-50 transition-colors"
+          disabled={loadingEarlier}
+          onclick={handleLoadEarlier}
+        >
+          {loadingEarlier ? $t('common.loading') : $t('chat.loadEarlier')}
+        </button>
+      </div>
+    {/if}
+    {#each visibleThread as message, i (message.id)}
       <!--suppress svelte-garden/derived-var-used-in-key: branchDepth is stable per message id -->
       {@const depthHue = message.branchDepth > 0 ? [30, 345, 260, 150][(message.branchDepth - 1) % 4] : 0}
       <div
-        class={i < thread.length - 6 ? 'quip-message-deferred' : undefined}
+        class={i < visibleThread.length - 6 ? 'quip-message-deferred' : undefined}
         in:fly={{ y: 10, duration: D2, delay: Math.min(i, 4) * 40 }}
       >
         <div

@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import { api } from './client';
-import { chatList, messages, activeChat, abortController, isStreaming, searchEnabled, researchEnabled, setActiveChatId } from '$lib/stores/chat';
+import { chatList, messages, activeChat, abortController, isStreaming, searchEnabled, researchEnabled, branchSelections, hasMoreMessages, setActiveChatId } from '$lib/stores/chat';
 import { selectedWorkspaceId } from '$lib/stores/workspaces';
-import { deleteChat, enterNewChatView, fetchFeatures, loadChats, loadMoreChats, loadChat, stopGeneration, stopResearchPolling, streamChat } from './chats';
+import { deleteChat, editMessage, enterNewChatView, fetchFeatures, loadChats, loadEarlierMessages, loadMoreChats, loadChat, regenerateMessage, stopGeneration, stopResearchPolling, streamChat } from './chats';
 
 vi.mock('./client', () => ({ api: vi.fn() }));
 const request = vi.mocked(api);
@@ -13,6 +13,7 @@ beforeEach(() => {
   request.mockReset(); chatList.set([]); messages.set([]); activeChat.set(null); setActiveChatId(null); selectedWorkspaceId.set(null);
   abortController.set(null); isStreaming.set(false);
   searchEnabled.set(false); researchEnabled.set(false);
+  branchSelections.set({}); hasMoreMessages.set(false);
 });
 
 it('does not skip a page after a failed request', async () => {
@@ -422,4 +423,96 @@ it('throws when deleting a chat fails with HTTP 500', async () => {
   await expect(deleteChat('chat-1')).rejects.toThrow('Failed to delete chat (HTTP 500)');
   expect(request).toHaveBeenCalledTimes(1);
   expect(request).toHaveBeenCalledWith('/api/chats/chat-1', { method: 'DELETE' });
+});
+
+it('tracks hasMoreMessages and loadEarlierMessages prepends deduplicated older messages', async () => {
+  const t1 = '2027-01-01T12:00:01.000Z';
+  const t2 = '2027-01-01T12:00:02.000Z';
+  const t3 = '2027-01-01T12:00:03.000Z';
+  request.mockResolvedValueOnce(Response.json({
+    id: 'chat-long',
+    has_more_messages: true,
+    messages: [
+      { id: 'm2', chat_id: 'chat-long', parent_id: 'm1', role: 'assistant', content: 'Second', created_at: t2 },
+      { id: 'm3', chat_id: 'chat-long', parent_id: 'm2', role: 'user', content: 'Third', created_at: t3 },
+    ],
+    runs: [],
+  }));
+  await loadChat('chat-long');
+  expect(get(hasMoreMessages)).toBe(true);
+
+  request.mockResolvedValueOnce(Response.json({
+    id: 'chat-long',
+    has_more_messages: false,
+    messages: [
+      { id: 'm1', chat_id: 'chat-long', parent_id: null, role: 'user', content: 'First', created_at: t1 },
+      { id: 'm2', chat_id: 'chat-long', parent_id: 'm1', role: 'assistant', content: 'Second', created_at: t2 },
+    ],
+    runs: [],
+  }));
+  await loadEarlierMessages('chat-long');
+
+  expect(request.mock.calls[1][0]).toBe(`/api/chats/chat-long?before=${Date.parse(t2)}`);
+  expect(get(messages).map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+  expect(get(hasMoreMessages)).toBe(false);
+});
+
+it('streamChat includes persisted UUID parent_id when not branching from a message', async () => {
+  const leafId = '11111111-1111-4111-8111-111111111111';
+  messages.set([
+    { id: leafId, chat_id: 'chat-1', parent_id: null, role: 'assistant', content: 'Leaf', created_at: '2027-01-01T12:00:00.000Z' },
+  ]);
+  request.mockImplementation(async (path) => path === '/api/chat/completions'
+    ? new Response('event: chat\ndata: {"chat_id":"chat-1","user_message_id":"22222222-2222-4222-8222-222222222222","message_id":"33333333-3333-4333-8333-333333333333"}\n\n')
+    : Response.json([]));
+
+  await streamChat('Follow up', 'chat-1');
+  const completionCall = request.mock.calls.find(([path]) => path === '/api/chat/completions');
+  expect(JSON.parse(completionCall?.[1]?.body as string).parent_id).toBe(leafId);
+});
+
+it('editMessage attaches temp-user to edited parent_id and updates branchSelections on chat event', async () => {
+  const rootId = '11111111-1111-4111-8111-111111111111';
+  const origUserId = '22222222-2222-4222-8222-222222222222';
+  const origAsstId = '33333333-3333-4333-8333-333333333333';
+  const newUserId = '44444444-4444-4444-8444-444444444444';
+  const newAsstId = '55555555-5555-4555-8555-555555555555';
+  messages.set([
+    { id: rootId, chat_id: 'chat-1', parent_id: null, role: 'assistant', content: 'Root', created_at: '2027-01-01T12:00:00.000Z' },
+    { id: origUserId, chat_id: 'chat-1', parent_id: rootId, role: 'user', content: 'Orig', created_at: '2027-01-01T12:00:01.000Z' },
+    { id: origAsstId, chat_id: 'chat-1', parent_id: origUserId, role: 'assistant', content: 'Orig reply', created_at: '2027-01-01T12:00:02.000Z' },
+  ]);
+  let streamController!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(c) { streamController = c; } });
+  request.mockImplementation(async (path) => path === '/api/chat/completions' ? new Response(body) : Response.json([]));
+
+  const editing = editMessage('chat-1', origUserId, 'Edited');
+  await vi.waitFor(() => expect(get(messages).find((m) => m.id === 'temp-user')?.parent_id).toBe(rootId));
+  streamController.enqueue(new TextEncoder().encode(
+    `event: chat\ndata: {"chat_id":"chat-1","user_message_id":"${newUserId}","message_id":"${newAsstId}","user_parent_id":"${rootId}"}\n\n`,
+  ));
+  streamController.close();
+  await editing;
+
+  const completionCall = request.mock.calls.find(([path]) => path === '/api/chat/completions');
+  const sentBody = JSON.parse(completionCall?.[1]?.body as string);
+  expect(sentBody.branch_from_message_id).toBe(origUserId);
+  expect(sentBody).not.toHaveProperty('parent_id');
+  expect(get(branchSelections)[rootId]).toBe(newUserId);
+});
+
+it('regenerateMessage updates branchSelections on chat event', async () => {
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const origAsstId = '22222222-2222-4222-8222-222222222222';
+  const newAsstId = '33333333-3333-4333-8333-333333333333';
+  messages.set([
+    { id: userId, chat_id: 'chat-1', parent_id: null, role: 'user', content: 'Q', created_at: '2027-01-01T12:00:00.000Z' },
+    { id: origAsstId, chat_id: 'chat-1', parent_id: userId, role: 'assistant', content: 'A1', created_at: '2027-01-01T12:00:01.000Z' },
+  ]);
+  request.mockResolvedValueOnce(new Response(
+    `event: chat\ndata: {"chat_id":"chat-1","message_id":"${newAsstId}"}\n\n`,
+  ));
+
+  await regenerateMessage('chat-1', origAsstId);
+  expect(get(branchSelections)[userId]).toBe(newAsstId);
 });

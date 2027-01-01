@@ -42,6 +42,7 @@
   "sidebar.confirmDeleteMsg": "This action cannot be undone.",
   "confirm.delete": "Delete",
   "chat.scrollToBottom": "Scroll to bottom",
+  "chat.loadEarlier": "Load earlier messages",
   "chat.export": "Export",
   "chat.exportJSON": "Export JSON",
   "chat.exportMarkdown": "Export Markdown",

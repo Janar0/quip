@@ -1,10 +1,10 @@
 """Atomic admission of a prepared turn and attachment claims."""
 
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import or_, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from quip.models.chat import Chat, ChatRun, Message
@@ -12,6 +12,18 @@ from quip.models.file import DocumentChunk, File
 from quip.models.user import User
 from quip.schemas.chat import CompletionRequest
 from quip.services.completion.preparation import _load_attachments, determine_parent
+
+PROCESS_RUN_OWNER_ID = uuid4().hex
+
+
+def chat_run_lease_metadata(owner_id: str | None = None, now: datetime | None = None) -> dict:
+    timestamp = (now or datetime.now(UTC)).isoformat()
+    return {
+        "schema_version": 1,
+        "task_kind": "chat",
+        "runner_owner_id": owner_id or PROCESS_RUN_OWNER_ID,
+        "runner_heartbeat_at": timestamp,
+    }
 
 
 async def admit_chat_turn(
@@ -26,6 +38,8 @@ async def admit_chat_turn(
     effective_model: str,
     research_mode: bool,
     db: AsyncSession,
+    runner_owner_id: str | None = None,
+    expected_parent_child_ids: frozenset[UUID] | set[UUID] | None = None,
 ) -> tuple[Message, ChatRun, list[dict]]:
     # Preparation above may run OCR or other external calls. Keep the
     # user turn private until it can be saved with its assistant and run.
@@ -40,9 +54,32 @@ async def admit_chat_turn(
         # here, then a stale normal turn is rejected instead of branching.
         await db.execute(update(Chat).where(Chat.id == chat.id).values(updated_at=Chat.updated_at))
         if not req.branch_from_message_id:
-            current_parent_id = await determine_parent(db, chat, None)
-            if current_parent_id != user_parent_id:
-                raise HTTPException(status_code=409, detail="Chat changed while preparing the message. Retry.")
+            if req.parent_id is not None:
+                parent_exists = (
+                    await db.execute(select(Message.id).where(Message.id == req.parent_id, Message.chat_id == chat.id))
+                ).scalar_one_or_none()
+                if parent_exists is None:
+                    raise HTTPException(status_code=400, detail="Parent message not found in chat")
+                current_child_ids = set(
+                    (
+                        await db.execute(
+                            select(Message.id).where(Message.chat_id == chat.id, Message.parent_id == req.parent_id)
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                has_concurrent_child = (
+                    bool(current_child_ids - expected_parent_child_ids)
+                    if expected_parent_child_ids is not None
+                    else bool(current_child_ids)
+                )
+                if has_concurrent_child:
+                    raise HTTPException(status_code=409, detail="Chat changed while preparing the message. Retry.")
+            else:
+                current_parent_id = await determine_parent(db, chat, None)
+                if current_parent_id != user_parent_id:
+                    raise HTTPException(status_code=409, detail="Chat changed while preparing the message. Retry.")
 
     if attachments:
         file_ids_to_link = [UUID(att["file_id"]) for att in attachments]
@@ -77,13 +114,14 @@ async def admit_chat_turn(
     )
     db.add(assistant_msg)
     await db.flush()
+    started_at = None if research_mode else datetime.now(UTC)
     run = ChatRun(
         chat_id=chat.id,
         user_id=user.id,
         assistant_message_id=assistant_msg.id,
         status="queued" if research_mode else "running",
         model=effective_model,
-        started_at=None if research_mode else datetime.now(UTC),
+        started_at=started_at,
         run_metadata=(
             {
                 "schema_version": 1,
@@ -95,7 +133,7 @@ async def admit_chat_turn(
                 "snapshot": {"progress": [], "subagents": {}, "errors": [], "sources": [], "usage": {}},
             }
             if research_mode
-            else {}
+            else chat_run_lease_metadata(runner_owner_id, now=started_at)
         ),
     )
     db.add(run)
