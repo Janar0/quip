@@ -706,3 +706,45 @@ async def test_admin_settings_defaults_tool_gating_false(client, auth_headers):
     res = await client.get("/api/admin/settings", headers=auth_headers)
     assert res.status_code == 200
     assert res.json()["tool_gating_enabled"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("search_mode", "expected_error"),
+    [
+        (False, "Tool round limit reached before the model produced a final response."),
+        (True, "Search answer requested another tool after synthesis began."),
+    ],
+    ids=["chat-mode", "search-mode"],
+)
+async def test_final_round_tool_call_emits_mode_accurate_error(search_mode, expected_error):
+    async def fake_openrouter(**_kwargs):
+        yield StreamChunk(
+            tool_calls=[
+                ToolCallDelta(
+                    index=0,
+                    id="tc-final",
+                    function_name="read_url",
+                    function_arguments='{"url": "https://example.com"}',
+                )
+            ]
+        )
+        yield StreamChunk(finish_reason="tool_calls")
+
+    orchestrator = StreamOrchestrator(
+        messages=[{"role": "user", "content": "Loop"}],
+        model="google/gemini-2.0-flash-001",
+        base_url="",
+        api_key="test-key",
+        tool_gating_enabled=False,
+        search_enabled=search_mode,
+        search_mode=search_mode,
+        sandbox_available=False,
+        loaded_skills=set(),
+    )
+
+    with patch("quip.services.completion.stream.openrouter.stream_completion", new=fake_openrouter):
+        frames = [frame async for frame in orchestrator.run(chat_id="c1", user_id=uuid4(), max_rounds=1)]
+
+    events = _parse_sse(frames)
+    assert events == [("finish", {"reason": "tool_calls"}), ("error", {"error": expected_error})]

@@ -88,3 +88,34 @@ it('does not treat ordinary run IDs as durable Research ownership', async () => 
   expect(get(messages)[0]).toMatchObject({ id: 'answer', content: 'Ordinary answer' });
   expect(get(messages)[0].research).toBeUndefined();
 });
+
+it('records truncated tool calls and skipped siblings when tool_executing precedes tool_result', async () => {
+  await processSSEStream(events([
+    ['chat', { chat_id: 'chat', message_id: 'answer' }],
+    ['tool_executing', { id: 'call-valid-1', name: 'read_url', arguments: '{"url":"https://example.com"}' }],
+    ['tool_result', { id: 'call-valid-1', name: 'read_url', result: '{"error":"Tool call skipped"}', status: 'error' }],
+    ['tool_executing', { id: 'call-trunc-2', name: 'sandbox_write_file', arguments: '{"_truncated":true}' }],
+    ['tool_result', { id: 'call-trunc-2', name: 'sandbox_write_file', result: '{"error":"Tool call truncated"}', status: 'error' }],
+  ]));
+
+  expect(get(messages)[0].toolExecutions).toEqual([
+    {
+      id: 'call-valid-1',
+      name: 'read_url',
+      arguments: '{"url":"https://example.com"}',
+      status: 'error',
+      result: { error: 'Tool call skipped' },
+    },
+    {
+      id: 'call-trunc-2',
+      name: 'sandbox_write_file',
+      arguments: '{"_truncated":true}',
+      status: 'error',
+      result: { error: 'Tool call truncated' },
+    },
+  ]);
+  expect(get(messages)[0].contentBlocks).toEqual([
+    { type: 'tool', executionId: 'call-valid-1' },
+    { type: 'tool', executionId: 'call-trunc-2' },
+  ]);
+});

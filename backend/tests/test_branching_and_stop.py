@@ -404,3 +404,31 @@ async def test_get_chat_before_id_paginates_same_millisecond_and_identical_times
     assert step2.json()["has_more_messages"] is False
     step2_msg = step2.json()["messages"][0]
     assert {step1_msg["content"], step2_msg["content"]} == {"m1", "m2"}
+
+
+@pytest.mark.asyncio
+async def test_chat_run_heartbeat_uses_shared_runner_interval():
+    from quip.services.chat_run_types import RUNNER_HEARTBEAT_INTERVAL_SECONDS, RUNNER_LEASE_TTL_SECONDS
+    from quip.services.completion import service
+
+    assert service._CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS == RUNNER_HEARTBEAT_INTERVAL_SECONDS
+    assert service._CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS * 3 <= RUNNER_LEASE_TTL_SECONDS
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 1:
+            raise asyncio.CancelledError
+
+    run_id = uuid4()
+    session_factory = object()
+    with (
+        patch("quip.services.completion.service.asyncio.sleep", side_effect=fake_sleep),
+        patch("quip.services.completion.service._refresh_runner_lease", new_callable=AsyncMock) as refresh,
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await service._heartbeat_chat_run(session_factory, run_id, "owner-1")
+
+    assert sleeps == [RUNNER_HEARTBEAT_INTERVAL_SECONDS, RUNNER_HEARTBEAT_INTERVAL_SECONDS]
+    refresh.assert_awaited_once_with(session_factory, run_id=run_id, owner_id="owner-1")

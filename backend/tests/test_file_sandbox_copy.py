@@ -204,3 +204,30 @@ def test_sanitize_sandbox_filename_preserves_unicode_and_blocks_traversal():
     assert sanitize_sandbox_filename("") == "file"
     assert sanitize_sandbox_filename("a..b.txt") == "a_b.txt"
     assert sanitize_sandbox_filename("/etc/passwd") == "passwd"
+
+
+def test_sanitize_sandbox_filename_truncates_by_utf8_bytes():
+    from quip.services.sandbox import sanitize_sandbox_filename
+
+    exact_200 = "Я" * 98 + ".pdf"
+    assert len(exact_200.encode("utf-8")) == 200
+    assert sanitize_sandbox_filename(exact_200) == exact_200
+
+    over_200 = "Я" * 99 + ".pdf"
+    assert sanitize_sandbox_filename(over_200) == exact_200
+
+    for raw, expect_ext in [
+        ("Я" * 150 + ".pdf", ".pdf"),
+        ("a" + "Я" * 120 + ".pdf", ".pdf"),
+        ("a" + "😀" * 60 + ".pdf", ".pdf"),
+        ("Я" * 150, None),
+        ("a." + "я" * 150, None),
+    ]:
+        result = sanitize_sandbox_filename(raw)
+        encoded = result.encode("utf-8")
+        assert len(encoded) <= 200, f"{raw!r} -> {len(encoded)} bytes"
+        assert encoded.decode("utf-8") == result
+        if expect_ext:
+            assert result.endswith(expect_ext)
+            # Headroom remains below Linux NAME_MAX (255) for collision suffixes like "_abcdef".
+            assert len(encoded) + len("_abcdef") <= 255

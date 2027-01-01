@@ -238,36 +238,52 @@ class StreamOrchestrator:
                 break
 
             if final_round:
-                yield sse_event(
-                    "error",
-                    {"error": "Search answer requested another tool after synthesis began."},
+                error_message = (
+                    "Search answer requested another tool after synthesis began."
+                    if self.search_mode
+                    else "Tool round limit reached before the model produced a final response."
                 )
+                yield sse_event("error", {"error": error_message})
                 return
 
             if round_finish_reason == "length":
-                truncated_calls = []
-                for tc in accumulated_tool_calls:
+                truncated_indexes: set[int] = set()
+                for index, tc in enumerate(accumulated_tool_calls):
                     try:
                         json.loads(tc.function_arguments)
                     except (json.JSONDecodeError, TypeError):
-                        truncated_calls.append(tc)
-                if truncated_calls:
-                    truncated_names = ", ".join(tc.function_name or "unknown" for tc in truncated_calls)
-                    for tc in truncated_calls:
-                        error_payload = json.dumps(
+                        truncated_indexes.add(index)
+                if truncated_indexes:
+                    truncated_names = ", ".join(
+                        accumulated_tool_calls[i].function_name or "unknown" for i in sorted(truncated_indexes)
+                    )
+                    for index, tc in enumerate(accumulated_tool_calls):
+                        is_truncated = index in truncated_indexes
+                        safe_args = json.dumps({"_truncated": True}) if is_truncated else tc.function_arguments
+                        yield sse_event(
+                            "tool_executing",
                             {
-                                "error": (
-                                    f"Tool call '{tc.function_name}' arguments were truncated before completing "
-                                    "(output token limit reached). Break the operation into smaller chunks and retry."
-                                )
-                            }
+                                "id": tc.id,
+                                "name": tc.function_name,
+                                "arguments": safe_args,
+                            },
                         )
+                        if is_truncated:
+                            error_message = (
+                                f"Tool call '{tc.function_name}' arguments were truncated before completing "
+                                "(output token limit reached). Break the operation into smaller chunks and retry."
+                            )
+                        else:
+                            error_message = (
+                                f"Tool call '{tc.function_name}' was skipped because another tool call in the same "
+                                "response was truncated (output token limit reached). Retry it in the next turn."
+                            )
                         yield sse_event(
                             "tool_result",
                             {
                                 "id": tc.id,
                                 "name": tc.function_name,
-                                "result": error_payload,
+                                "result": json.dumps({"error": error_message}),
                                 "status": "error",
                             },
                         )

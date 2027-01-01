@@ -104,10 +104,12 @@ async def test_truncated_tool_call_on_length_does_not_corrupt_history_and_recove
     assert len(captured_payloads) == 2
 
     events = _parse_sse(frames)
-    tool_results = [data for ev, data in events if ev == "tool_result"]
-    assert len(tool_results) == 1
-    assert tool_results[0]["id"] == "call-trunc-1"
-    assert tool_results[0]["status"] == "error"
+    tool_events = [(ev, data) for ev, data in events if ev in {"tool_executing", "tool_result"}]
+    assert [ev for ev, _ in tool_events] == ["tool_executing", "tool_result"]
+    assert tool_events[0][1]["id"] == "call-trunc-1"
+    assert json.loads(tool_events[0][1]["arguments"]) == {"_truncated": True}
+    assert tool_events[1][1]["id"] == "call-trunc-1"
+    assert tool_events[1][1]["status"] == "error"
     assert any("Recovered" in data["text"] for ev, data in events if ev == "content")
 
     round_2_msgs = captured_payloads[1]
@@ -115,6 +117,94 @@ async def test_truncated_tool_call_on_length_does_not_corrupt_history_and_recove
     assert not any(m.get("role") == "tool" for m in round_2_msgs)
     recovery_msgs = [m for m in round_2_msgs if m.get("role") == "user" and "smaller chunks" in str(m.get("content"))]
     assert len(recovery_msgs) == 1
+
+
+@pytest.mark.asyncio
+async def test_truncated_tool_call_mixed_batch_emits_executing_and_persists_via_stream_result():
+    from quip.services.completion.results import StreamResult, _parse_sse_frame
+
+    call_index = 0
+
+    def fake_provider(self, tools):
+        nonlocal call_index
+        call_index += 1
+        current = call_index
+
+        async def gen():
+            if current == 1:
+                yield StreamChunk(
+                    tool_calls=[
+                        ToolCallDelta(
+                            index=0,
+                            id="call-valid-1",
+                            function_name="read_url",
+                            function_arguments='{"url": "https://example.com"}',
+                        ),
+                        ToolCallDelta(
+                            index=1,
+                            id="call-trunc-2",
+                            function_name="sandbox_write_file",
+                            function_arguments='{"path":"doc.md","content":"unterminated',
+                        ),
+                    ]
+                )
+                yield StreamChunk(finish_reason="length")
+            else:
+                yield StreamChunk(content="Retried in smaller calls.")
+                yield StreamChunk(finish_reason="stop")
+
+        return gen()
+
+    orchestrator = StreamOrchestrator(
+        messages=[{"role": "user", "content": "Fetch and write a huge doc"}],
+        model="openai/gpt-4o",
+        base_url="",
+        api_key="test-key",
+        tool_gating_enabled=False,
+        search_enabled=False,
+        search_mode=False,
+        sandbox_available=True,
+        loaded_skills=set(),
+    )
+
+    with (
+        patch.object(StreamOrchestrator, "_call_provider", new=fake_provider),
+        patch("quip.services.completion.stream.ToolExecutor.execute", new_callable=AsyncMock) as mock_exec,
+    ):
+        frames = [frame async for frame in orchestrator.run(chat_id="c1", user_id="u1", max_rounds=3)]
+
+    mock_exec.assert_not_awaited()
+    events = _parse_sse(frames)
+    tool_events = [(ev, data) for ev, data in events if ev in {"tool_executing", "tool_result"}]
+    assert [(ev, data["id"]) for ev, data in tool_events] == [
+        ("tool_executing", "call-valid-1"),
+        ("tool_result", "call-valid-1"),
+        ("tool_executing", "call-trunc-2"),
+        ("tool_result", "call-trunc-2"),
+    ]
+
+    result = StreamResult()
+    for frame in frames:
+        ev, data = _parse_sse_frame(frame)
+        result.accumulate(ev, data)
+
+    save = AsyncMock()
+    await result.persist(save, message_id="m1", chat_id="c1", user_id="u1", model="openai/gpt-4o")
+    save.assert_awaited_once()
+    persisted = save.call_args.kwargs["tool_executions"]
+    assert len(persisted) == 2
+
+    assert persisted[0]["id"] == "call-valid-1"
+    assert persisted[0]["name"] == "read_url"
+    assert persisted[0]["arguments"] == '{"url": "https://example.com"}'
+    assert persisted[0]["status"] == "error"
+    assert "skipped" in persisted[0]["result"]["error"].lower()
+
+    assert persisted[1]["id"] == "call-trunc-2"
+    assert persisted[1]["name"] == "sandbox_write_file"
+    assert json.loads(persisted[1]["arguments"]) == {"_truncated": True}
+    assert persisted[1]["status"] == "error"
+    assert "truncated" in persisted[1]["result"]["error"].lower()
 
 
 def test_truncate_history_counts_multimodal_list_parts():

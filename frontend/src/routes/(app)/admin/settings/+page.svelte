@@ -21,7 +21,7 @@
   let systemPrompt = $state('');
   let searchEnabled = $state(false);
   let researchEnabled = $state(true);
-  let toolGatingEnabled = $state(true);
+  let toolGatingEnabled = $state(false);
   let ragEnabled = $state(true);
   let embeddingProvider = $state('openrouter');
   let embeddingModel = $state('openai/text-embedding-3-small');
@@ -58,7 +58,7 @@
     systemPrompt = settings.system_prompt ?? '';
     searchEnabled = settings.search_enabled ?? false;
     researchEnabled = settings.research_enabled ?? false;
-    toolGatingEnabled = settings.tool_gating_enabled ?? true;
+    toolGatingEnabled = settings.tool_gating_enabled ?? false;
     ragEnabled = settings.rag_enabled ?? true;
     embeddingProvider = settings.embedding_provider ?? 'openrouter';
     embeddingModel = settings.embedding_model ?? 'openai/text-embedding-3-small';

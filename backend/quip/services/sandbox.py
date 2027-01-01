@@ -64,6 +64,20 @@ class FileInfo:
     is_dir: bool = False
 
 
+_MAX_SANDBOX_FILENAME_BYTES = 200
+_MAX_SANDBOX_EXT_BYTES = 40
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    """Truncate text so its UTF-8 encoding fits within max_bytes without splitting characters."""
+    if max_bytes <= 0:
+        return ""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
 def sanitize_sandbox_filename(name: str) -> str:
     """Return a single safe filename preserving Unicode (e.g. Cyrillic) characters."""
     cleaned = "".join(ch for ch in (name or "") if ord(ch) >= 32 and ord(ch) != 127)
@@ -73,12 +87,20 @@ def sanitize_sandbox_filename(name: str) -> str:
     cleaned = cleaned.replace("..", "_").replace("/", "_").replace("\\", "_").strip(" .")
     if not cleaned:
         return "file"
-    if len(cleaned) > 200:
+    if len(cleaned.encode("utf-8")) > _MAX_SANDBOX_FILENAME_BYTES:
         stem, dot, ext = cleaned.rpartition(".")
-        if dot and len(ext) <= 20:
-            cleaned = f"{stem[: 200 - len(ext) - 1]}.{ext}"
+        ext_bytes = len(ext.encode("utf-8"))
+        if dot and stem and ext_bytes <= _MAX_SANDBOX_EXT_BYTES:
+            truncated_stem = _truncate_utf8(stem, _MAX_SANDBOX_FILENAME_BYTES - ext_bytes - 1).rstrip(" .")
+            cleaned = (
+                f"{truncated_stem}.{ext}"
+                if truncated_stem
+                else _truncate_utf8(cleaned, _MAX_SANDBOX_FILENAME_BYTES).rstrip(" .")
+            )
         else:
-            cleaned = cleaned[:200]
+            cleaned = _truncate_utf8(cleaned, _MAX_SANDBOX_FILENAME_BYTES).rstrip(" .")
+        if not cleaned:
+            return "file"
     return cleaned
 
 

@@ -17,6 +17,7 @@ from quip.models.user import User
 from quip.routers.models import get_cached_model, get_default_model
 from quip.schemas.chat import CompletionRequest, RegenerateRequest
 from quip.services.chat_run_store import _refresh_runner_lease
+from quip.services.chat_run_types import RUNNER_HEARTBEAT_INTERVAL_SECONDS
 from quip.services.completion.admission import (
     PROCESS_RUN_OWNER_ID,
     admit_chat_turn,
@@ -63,7 +64,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 UPLOAD_DIR = None
-_CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS = 15
+_CHAT_RUN_HEARTBEAT_INTERVAL_SECONDS = RUNNER_HEARTBEAT_INTERVAL_SECONDS
 
 
 def _resolve_chat_run_owner_and_factory(request):
