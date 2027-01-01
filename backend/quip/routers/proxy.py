@@ -37,6 +37,7 @@ _FETCH_HEADERS = {
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     ),
     "Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8",
+    "Accept-Encoding": "identity",
 }
 _RESPONSE_HEADERS = {
     "Cache-Control": "private, max-age=3600",
@@ -168,7 +169,7 @@ async def _fetch_image(url: str) -> tuple[bytes, str]:
                         raise _ImageFetchError(f"Unsupported content type: {raw_mime}")
 
                     buf = bytearray()
-                    async for chunk in response.aiter_bytes():
+                    async for chunk in response.aiter_bytes(chunk_size=65536):
                         if len(buf) + len(chunk) > MAX_PROXY_IMAGE_BYTES:
                             raise _OversizedImageError("Image exceeds 5 MB size limit")
                         buf.extend(chunk)

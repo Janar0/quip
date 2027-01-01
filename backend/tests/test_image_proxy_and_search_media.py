@@ -202,6 +202,54 @@ async def test_proxy_image_rejects_svg_html_and_oversized_body(client, auth_head
 
 
 @pytest.mark.asyncio
+async def test_proxy_image_aborts_streaming_oversized_body_without_content_length(client, auth_headers):
+    chunk_size = 256 * 1024  # 256 KiB; 20 chunks == 5 MiB
+    total_chunks = 40
+    captured_accept_encoding: str | None = None
+
+    class CountingImageStream(httpx.AsyncByteStream):
+        def __init__(self):
+            self.chunks_read = 0
+            self.closed = False
+
+        async def __aiter__(self):
+            for idx in range(total_chunks):
+                self.chunks_read += 1
+                if idx == 0:
+                    yield b"\x89PNG\r\n\x1a\n" + (b"a" * (chunk_size - 8))
+                else:
+                    yield b"a" * chunk_size
+
+        async def aclose(self):
+            self.closed = True
+
+    stream = CountingImageStream()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal captured_accept_encoding
+        captured_accept_encoding = request.headers.get("accept-encoding")
+        response = httpx.Response(200, headers={"Content-Type": "image/png"}, stream=stream)
+        assert "content-length" not in response.headers
+        return response
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", side_effect=_fake_public_dns),
+        patch("quip.routers.proxy.httpx.AsyncClient", side_effect=_make_mock_async_client(handler)),
+    ):
+        res = await client.get(
+            "/api/proxy/image",
+            params={"url": "https://cdn.example.test/stream-huge.png"},
+            headers=auth_headers,
+        )
+
+    assert res.status_code == 413
+    assert captured_accept_encoding == "identity"
+    assert stream.chunks_read == 21
+    assert stream.chunks_read < total_chunks
+    assert stream.closed is True
+
+
+@pytest.mark.asyncio
 async def test_proxy_image_falls_back_to_thumbnail_and_caches_with_security_headers(client, auth_headers):
     jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
     calls: list[str] = []
