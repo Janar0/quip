@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from quip.services.chat_runs import ChatRunManager, ChatRunSpec, RunExecutionContext, RunOutcome, read_run
+from quip.services.completion.search_sources import _strip_model_sources_block
 from quip.services.research.limits import ResearchLimits
 from quip.services.research.sources import validated_search_sources
 from quip.services.research.types import ResearchEvent
@@ -23,6 +24,10 @@ class ResearchRunSpec:
     ollama_url: str = ""
     locale: str | None = None
     location: str | None = None
+    history: list[dict] | None = None
+    rag_context: str = ""
+    research_model_resolved: bool = False
+    generate_title_query: str | None = None
 
 
 ResearchRunner = Callable[..., Awaitable[Any]]
@@ -47,9 +52,12 @@ class ResearchRunManager:
             "subagents": {},
             "errors": [],
             "sources": [],
+            "search_images": [],
             "usage": {},
         }
         report_errors: list[str] = []
+        subagent_progress_meta: dict[str, tuple[float, int]] = {}
+        subagent_detail_lens: dict[str, int] = {}
 
         async def worker(context: RunExecutionContext) -> RunOutcome:
             async def persist_snapshot(patch: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -100,11 +108,42 @@ class ResearchRunManager:
                         state["subagents"] = dict(list(agents.items())[-8:])
                         snapshot_changed = True
                         snapshot_patch = {"subagents": state["subagents"]}
+                elif event_type == "subagent_progress":
+                    tid = str(data.get("task_id") or "")[:80]
+                    chunk_text = str(data.get("detail") or "")
+                    if tid and chunk_text:
+                        agents = dict(state["subagents"])
+                        existing_agent = agents.get(tid)
+                        if existing_agent is not None:
+                            combined = str(existing_agent.get("detail") or "") + chunk_text
+                            tail = combined.encode("utf-8")[-600:].decode("utf-8", errors="ignore")
+                            agents[tid] = {**existing_agent, "detail": tail}
+                            state["subagents"] = agents
+                            total_len = subagent_detail_lens.get(tid, 0) + len(chunk_text)
+                            subagent_detail_lens[tid] = total_len
+                            now = asyncio.get_running_loop().time()
+                            last_at, last_len = subagent_progress_meta.get(tid, (0.0, 0))
+                            if (now - last_at) >= 1.0 or (total_len - last_len) >= 200:
+                                snapshot_changed = True
+                                snapshot_patch = {"subagents": state["subagents"]}
+                                subagent_progress_meta[tid] = (now, total_len)
                 elif event_type in {"subagent_result", "subagent_error"}:
                     agents = dict(state["subagents"])
                     tid = str(data.get("task_id") or "")[:80]
                     if tid and tid in agents:
-                        agents[tid] = {**agents[tid], "status": "error" if event_type.endswith("error") else "done"}
+                        updated = {**agents[tid], "status": "error" if event_type.endswith("error") else "done"}
+                        if event_type == "subagent_result":
+                            res = data.get("result")
+                            if isinstance(res, dict):
+                                preview = res.get("summary") or res.get("artifact") or ""
+                                if preview:
+                                    updated["result"] = (
+                                        str(preview).encode("utf-8")[:600].decode("utf-8", errors="ignore")
+                                    )
+                        else:
+                            msg = str(data.get("message") or "A research agent failed")
+                            updated["error"] = msg.encode("utf-8")[:500].decode("utf-8", errors="ignore")
+                        agents[tid] = updated
                         state["subagents"] = agents
                         snapshot_changed = True
                         snapshot_patch = {"subagents": agents}
@@ -116,15 +155,36 @@ class ResearchRunManager:
                         snapshot_patch["errors"] = state["errors"]
                 elif event_type == "sources":
                     existing = list(state["sources"])
-                    seen = {source.get("url") for source in existing}
+                    idx_by_url = {source.get("url"): i for i, source in enumerate(existing) if source.get("url")}
                     incoming = data.get("sources", [])
-                    for source in incoming[:30] if isinstance(incoming, list) else []:
-                        if isinstance(source, dict) and source.get("url") not in seen:
-                            existing.append(source)
-                            seen.add(source.get("url"))
-                    state["sources"] = existing[:30]
+                    for source in incoming[:50] if isinstance(incoming, list) else []:
+                        if not isinstance(source, dict) or not source.get("url"):
+                            continue
+                        url = source["url"]
+                        if url in idx_by_url:
+                            existing[idx_by_url[url]] = {**existing[idx_by_url[url]], **source}
+                        elif len(existing) < 50:
+                            idx_by_url[url] = len(existing)
+                            existing.append(dict(source))
+                    state["sources"] = existing[:50]
                     snapshot_changed = True
                     snapshot_patch = {"sources": state["sources"]}
+                elif event_type == "search_images":
+                    incoming = data.get("images") or []
+                    if not data.get("append", True):
+                        existing_imgs: list[dict[str, Any]] = []
+                        seen_srcs: set[str] = set()
+                    else:
+                        existing_imgs = list(state["search_images"])
+                        seen_srcs = {img.get("img_src") for img in existing_imgs if isinstance(img, dict)}
+                    for img in incoming if isinstance(incoming, list) else []:
+                        if not isinstance(img, dict):
+                            continue
+                        src = img.get("img_src")
+                        if src and src not in seen_srcs and len(existing_imgs) < 10:
+                            existing_imgs.append(dict(img))
+                            seen_srcs.add(src)
+                    state["search_images"] = existing_imgs[:10]
                 elif event_type == "usage":
                     state["usage"] = {
                         key: data.get(key)
@@ -175,6 +235,10 @@ class ResearchRunManager:
                         cancel_event=context.cancel_event,
                         limits=self.limits,
                         steering_reader=context.take_steering,
+                        user_id=run.user_id,
+                        chat_id=str(run.chat_id),
+                        history=spec.history,
+                        rag_context=spec.rag_context,
                     )
                 else:
                     result = await self.runner(
@@ -195,6 +259,8 @@ class ResearchRunManager:
                     status="cancelled",
                     usage=state["usage"] or None,
                     subagent_generations=state["usage"].get("subagent_generations", []),
+                    search_images=list(state["search_images"]) or None,
+                    sources=list(state["sources"]) or None,
                 )
                 raise
             except Exception as exc:  # noqa: BLE001
@@ -203,6 +269,12 @@ class ResearchRunManager:
                 state["errors"] = (state["errors"] + [{"message": message}])[-20:]
                 await publish_snapshot(await persist_snapshot({"errors": state["errors"]}))
                 await context.emit({"type": "error", "data": {"message": message}})
+
+            if context.report:
+                cleaned = _strip_model_sources_block(context.report)
+                if cleaned != context.report:
+                    context.report = cleaned
+                    await context.emit({"type": "content_replace", "data": {"text": cleaned}})
 
             has_report = bool(context.report.strip())
             status = (
@@ -217,6 +289,8 @@ class ResearchRunManager:
                 error="; ".join(report_errors[:3])[:4000] if report_errors else None,
                 usage=state["usage"] or None,
                 subagent_generations=state["usage"].get("subagent_generations", []),
+                search_images=list(state["search_images"]) or None,
+                sources=list(state["sources"]) or None,
             )
 
         return await self.task_manager.start(run, worker)

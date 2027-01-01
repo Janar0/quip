@@ -39,6 +39,8 @@ class RunOutcome:
     reasoning: str = ""
     artifacts: list[dict] | None = None
     subagent_generations: list[str] | None = None
+    search_images: list[dict] | None = None
+    sources: list[dict] | None = None
 
 
 @dataclass(frozen=True)

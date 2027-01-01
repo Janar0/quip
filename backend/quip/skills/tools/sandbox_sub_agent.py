@@ -17,8 +17,9 @@ TOOLS: sandbox_execute, sandbox_install, sandbox_read_file, sandbox_write_file, 
 WORKFLOW:
 1. Read the task description carefully. Plan the minimum set of sandbox calls that will accomplish it.
 2. Execute. Inspect stdout/stderr. Iterate if needed.
-3. If the task involves a file the user uploaded, call sandbox_list_files first to confirm its presence.
-4. When the task is done, stop.
+3. If the task involves a file the user uploaded, call sandbox_list_files first to confirm its presence in `uploads/`.
+4. Write intermediate/scratch files under `research/{task_id}/` (using the task_id provided in your instructions) so parallel sandbox agents never collide.
+5. When the task is done, stop.
 
 OUTPUT FORMAT:
 Return a single JSON object (no prose around it):

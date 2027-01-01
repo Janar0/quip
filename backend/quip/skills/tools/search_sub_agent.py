@@ -25,15 +25,16 @@ WORKFLOW:
 OUTPUT FORMAT:
 Return a single JSON object (no prose around it):
 {
-  "summary": "2-4 sentence summary of what you found",
+  "summary": "2-4 sentence summary citing inline [N] using the exact citation_id numbers from tool results",
   "sources": [
-    {"title": "...", "url": "...", "snippet": "key fact from the page with supporting detail"},
+    {"citation_id": 1, "title": "...", "url": "...", "snippet": "key fact from the page with supporting detail"},
     ...
   ]
 }
 
 RULES:
 - Include only sources you actually consulted. No fabrication.
+- Cite claims inline using the exact numeric `citation_id` values returned by `web_search` and `read_url`.
 - The snippet field should carry the concrete information your coordinator will cite, not just metadata.
 - Aim for 5-15 quality sources. Quality > quantity.
 - Never add explanatory prose outside the JSON — the coordinator parses your output.

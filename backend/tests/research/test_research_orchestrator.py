@@ -16,7 +16,7 @@ async def _stream_chunks(*chunks: StreamChunk):
 async def test_final_synthesis_provider_error_is_reported_after_partial_text(monkeypatch):
     stream_calls = 0
 
-    async def fake_stream(_session, _messages, tools):
+    async def fake_stream(_session, _messages, tools, tool_choice=None):
         nonlocal stream_calls
         stream_calls += 1
         if stream_calls == 1:
@@ -33,8 +33,10 @@ async def test_final_synthesis_provider_error_is_reported_after_partial_text(mon
                     finish_reason="tool_calls",
                 )
             )
-        if tools:
+        if tools and tool_choice != "none":
             return _stream_chunks(StreamChunk(finish_reason="stop"))
+        assert tools == orchestrator.ORCHESTRATOR_TOOLS
+        assert tool_choice == "none"
         return _stream_chunks(
             StreamChunk(
                 content="Partial report",

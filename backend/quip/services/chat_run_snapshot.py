@@ -96,7 +96,15 @@ def bounded_snapshot(snapshot: Any) -> dict[str, Any]:
                 truncated = True
                 continue
             bounded: dict[str, str] = {}
-            for field_name, byte_limit in (("task_id", 80), ("kind", 40), ("status", 24), ("goal", 300)):
+            for field_name, byte_limit in (
+                ("task_id", 80),
+                ("kind", 40),
+                ("status", 24),
+                ("goal", 300),
+                ("detail", 600),
+                ("result", 600),
+                ("error", 500),
+            ):
                 value = item.get(field_name)
                 if value is None:
                     continue
@@ -123,12 +131,12 @@ def bounded_snapshot(snapshot: Any) -> dict[str, Any]:
     if safe_errors or "errors" in snapshot:
         safe["errors"] = safe_errors
 
-    safe_sources: list[dict[str, str]] = []
+    safe_sources: list[dict[str, Any]] = []
     sources = snapshot.get("sources")
     if isinstance(sources, list):
-        if len(sources) > 30:
+        if len(sources) > 50:
             truncated = True
-        for source in sources[:30]:
+        for source in sources[:50]:
             if not isinstance(source, dict) or not isinstance(source.get("url"), str):
                 truncated = True
                 continue
@@ -138,7 +146,14 @@ def bounded_snapshot(snapshot: Any) -> dict[str, Any]:
                 truncated = True
                 continue
             title, title_cut = _utf8_prefix(source.get("title", ""), MAX_SOURCE_TITLE_BYTES)
-            bounded_source = {"title": title, "url": url}
+            bounded_source: dict[str, Any] = {"title": title, "url": url}
+            num = source.get("num")
+            if isinstance(num, int) and not isinstance(num, bool) and num > 0:
+                bounded_source["num"] = num
+            if isinstance(source.get("domain"), str) and source["domain"]:
+                domain, domain_cut = _utf8_prefix(source["domain"], 200)
+                bounded_source["domain"] = domain
+                truncated = truncated or domain_cut
             if isinstance(source.get("snippet"), str) and source["snippet"]:
                 snippet, snippet_cut = _utf8_prefix(source["snippet"], 600)
                 bounded_source["snippet"] = snippet

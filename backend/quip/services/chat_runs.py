@@ -321,6 +321,8 @@ class ChatRunManager:
                                 model,
                                 outcome.usage,
                                 reasoning=outcome.reasoning,
+                                search_images=outcome.search_images,
+                                sources=outcome.sources,
                                 subagent_generations=outcome.subagent_generations,
                                 session_factory=self.session_factory,
                                 require_persisted=True,

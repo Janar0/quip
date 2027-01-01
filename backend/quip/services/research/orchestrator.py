@@ -40,6 +40,10 @@ async def run_deep_research(
     cancel_event=None,
     limits: ResearchLimits | None = None,
     steering_reader=None,
+    user_id=None,
+    chat_id: str | None = None,
+    history: list[dict] | None = None,
+    rag_context: str = "",
 ) -> None:
     """Run the deep research orchestrator.
 
@@ -66,6 +70,8 @@ async def run_deep_research(
         max_subagent_rounds=limits.max_subagent_rounds,
         max_web_searches=limits.max_web_searches,
         steering_reader=steering_reader,
+        user_id=user_id,
+        chat_id=chat_id,
     )
     if cancel_event is not None:
         session.cancel_scope = cancel_event
@@ -83,11 +89,30 @@ async def run_deep_research(
     )
 
     system_prompt = coordinator_body + "\n\n" + _build_runtime_header(session)
+    if rag_context and rag_context.strip():
+        system_prompt = system_prompt + "\n\n" + rag_context.strip()
 
-    messages: list[dict] = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": query},
-    ]
+    messages: list[dict] = [{"role": "system", "content": system_prompt}]
+    prior_history = [m for m in (history or []) if isinstance(m, dict) and m.get("role") != "system"]
+    if prior_history:
+        messages.extend(prior_history)
+        last_msg = prior_history[-1]
+        last_content = last_msg.get("content")
+        query_stripped = query.strip()
+        already_has_query = last_msg.get("role") == "user" and (
+            (isinstance(last_content, str) and last_content.strip() == query_stripped)
+            or (
+                isinstance(last_content, list)
+                and any(
+                    isinstance(p, dict) and p.get("type") == "text" and query_stripped in (p.get("text") or "")
+                    for p in last_content
+                )
+            )
+        )
+        if not already_has_query:
+            messages.append({"role": "user", "content": query})
+    else:
+        messages.append({"role": "user", "content": query})
 
     try:
         for _round in range(session.max_orchestrator_rounds):
@@ -104,7 +129,12 @@ async def run_deep_research(
                                 "content": "Additional user direction for this research task: " + instruction,
                             }
                         )
-                        await emit(ResearchEvent("steering_applied", {"id": item.get("id")}))
+                        await emit(
+                            ResearchEvent(
+                                "steering_applied",
+                                {"id": item.get("id"), "instruction": instruction[:200]},
+                            )
+                        )
 
             round_content = ""
             accumulated: list[AccumulatedToolCall] = []
@@ -173,7 +203,8 @@ async def run_deep_research(
                             "The user's original question was: " + query + "\n\n"
                             "You MUST now write the final answer. Do NOT call any tools — "
                             "tools are disabled for this round. Write a comprehensive answer "
-                            "based on the sub-agent results, with inline citations and a Sources section."
+                            "based on the sub-agent results, citing inline using the exact [N] "
+                            "citation_id numbers from registered_sources. Do NOT write a Sources/Источники section."
                         ),
                     }
                 )
@@ -181,8 +212,12 @@ async def run_deep_research(
                     ResearchEvent("status", {"phase": "synthesizing", "detail": "Writing the final research report..."})
                 )
                 # Disable tools so the model CANNOT call wait_for_any_result again
+                # (keep tools + tool_choice="none" on OpenRouter/Anthropic to avoid HTTP 400).
                 async with session.admit_provider_call():
-                    stream = await _stream(session, messages, [])
+                    if session.is_ollama:
+                        stream = await _stream(session, messages, [])
+                    else:
+                        stream = await _stream(session, messages, ORCHESTRATOR_TOOLS, tool_choice="none")
                     async for chunk in stream:
                         if chunk.error:
                             await emit(ResearchEvent("error", {"message": chunk.error}))

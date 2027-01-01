@@ -220,13 +220,13 @@ async def _build_history_dicts(
     return history, inlined_doc_file_ids
 
 
-def _resolve_model(model: str, *, search_mode: bool = False) -> str:
+def _resolve_model(model: str, *, search_mode: bool = False, research_mode: bool = False) -> str:
     """Resolve effective model — shared between chat_completion and regenerate.
 
-    Applies search_mode override from config, then falls back to cached model list
-    if nothing selected.
+    Applies research_mode / search_mode override from config, then falls back to
+    cached model list if nothing selected.
     """
-    effective = PromptBuilder.resolve_model(model, search_mode=search_mode)
+    effective = PromptBuilder.resolve_model(model, search_mode=search_mode, research_mode=research_mode)
     if not effective:
         default = get_default_model()
         if default:
@@ -394,6 +394,7 @@ class PreparedPrompt:
     locale: str
     location: str
     max_tokens: int = DEFAULT_MAX_TOKENS
+    research_context: str = ""
 
     @property
     def is_ollama(self) -> bool:
@@ -414,9 +415,10 @@ async def prepare_prompt(
     db: AsyncSession,
     regenerate: bool = False,
     max_tokens: int | None = None,
+    research_mode: bool = False,
 ) -> PreparedPrompt:
     """Build the shared provider context before admitting any new chat turn."""
-    effective_model = _resolve_model(model, search_mode=search_mode)
+    effective_model = _resolve_model(model, search_mode=search_mode, research_mode=research_mode)
     validate_model_whitelist(effective_model)
     model_info = _validate_model(effective_model)
     api_key = get_setting("openrouter_api_key")
@@ -438,10 +440,12 @@ async def prepare_prompt(
         search_mode=search_mode,
         sandbox_available=sandbox_manager.available,
     )
+    base_system_prompt = system_prompt
     if workspace.instructions:
         system_prompt = (
             system_prompt + "\n\nWORKSPACE INSTRUCTIONS (apply throughout this workspace):\n" + workspace.instructions
         ).strip()
+    rag_base = system_prompt
     # Regeneration historically retrieves all relevant documents afresh.
     if query or not regenerate:
         system_prompt = await PromptBuilder.inject_rag(
@@ -453,6 +457,12 @@ async def prepare_prompt(
             db,
             workspace_id=chat.workspace_id,
         )
+    if system_prompt and system_prompt.startswith(base_system_prompt):
+        research_context = system_prompt[len(base_system_prompt) :].strip()
+    elif system_prompt and system_prompt != rag_base:
+        research_context = system_prompt.strip()
+    else:
+        research_context = ""
     if system_prompt:
         history.insert(0, {"role": "system", "content": system_prompt})
     desired_max_tokens = resolve_max_tokens(max_tokens, model_info, 0)
@@ -470,6 +480,7 @@ async def prepare_prompt(
         locale,
         location,
         effective_max_tokens,
+        research_context,
     )
 
 

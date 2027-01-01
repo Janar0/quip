@@ -61,6 +61,7 @@ async def _run_search_sub_agent(
             queries_used += 1
             return None
 
+        seen_citation_ids: set[int] = set()
         content, usage = await _run_sub_stream_loop(
             session,
             task_id,
@@ -70,18 +71,34 @@ async def _run_search_sub_agent(
             max_rounds=session.max_subagent_rounds,
             progress_event_type="subagent_progress",
             on_tool_call=_enforce_budget,
+            seen_citation_ids=seen_citation_ids,
         )
-        result = {"summary": content, "queries_used": queries_used}
+        registry_by_num = {entry["num"]: entry for entry in session.source_registry.to_list()}
+        registered_sources = [
+            {
+                "citation_id": cid,
+                "title": registry_by_num[cid]["title"],
+                "url": registry_by_num[cid]["url"],
+            }
+            for cid in sorted(seen_citation_ids)
+            if cid in registry_by_num
+        ]
+        result = {
+            "summary": content,
+            "queries_used": queries_used,
+            "registered_sources": registered_sources,
+        }
         session.handles[task_id].status = "done"
         session.handles[task_id].result = result
         session.handles[task_id].usage = usage
-        sources_found = 0
-        try:
-            parsed = json.loads(content) if content else {}
-            if isinstance(parsed, dict) and "sources" in parsed:
-                sources_found = len(parsed["sources"])
-        except Exception:
-            pass
+        sources_found = len(registered_sources)
+        if not sources_found:
+            try:
+                parsed = json.loads(content) if content else {}
+                if isinstance(parsed, dict) and "sources" in parsed:
+                    sources_found = len(parsed["sources"])
+            except Exception:
+                pass
         await session.emit(
             ResearchEvent(
                 "status",
@@ -136,6 +153,10 @@ async def _run_sandbox_sub_agent(
                 "You are a sandbox sub-agent. Use sandbox_execute and related tools to complete the task. "
                 "Return the final result as JSON with 'summary' and any file paths."
             )
+        )
+        body += (
+            f"\n\nScratch directory for this task: research/{task_id}/ "
+            "(store intermediate files there to avoid collisions with parallel agents)."
         )
         content, usage = await _run_sub_stream_loop(
             session,

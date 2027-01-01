@@ -220,8 +220,13 @@ class PromptBuilder:
     def resolve_model(
         model: str,
         search_mode: bool = False,
+        research_mode: bool = False,
     ) -> str:
         """Resolve effective model with optional overrides."""
+        if research_mode:
+            _rm = get_setting("research_model", "")
+            if _rm:
+                return _rm
         if search_mode:
             _sm = get_setting("search_model", "")
             if _sm:

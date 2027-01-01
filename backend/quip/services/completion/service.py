@@ -274,12 +274,14 @@ async def _research_response(
     user_msg_id,
     assistant_msg_id,
     user_parent_id_str,
+    is_new_chat: bool = False,
 ):
     from quip.services.chat_runs import ChatRunSpec
     from quip.services.research.limits import ResearchLimits
     from quip.services.research.run_manager import ResearchRunSpec
 
     limits = ResearchLimits.from_config()
+    non_system_history = [m for m in prompt.history if m.get("role") != "system"]
     task_spec = ResearchRunSpec(
         run=ChatRunSpec(
             run_id=run_id,
@@ -296,6 +298,10 @@ async def _research_response(
         ollama_url=get_setting("ollama_url", "http://localhost:11434"),
         locale=prompt.locale,
         location=prompt.location,
+        history=non_system_history,
+        rag_context=prompt.research_context,
+        research_model_resolved=bool(get_setting("research_model", "")),
+        generate_title_query=req.message if is_new_chat else None,
     )
     try:
         subscription = await research_manager.start(task_spec)
@@ -304,6 +310,18 @@ async def _research_response(
         raise HTTPException(status_code=503, detail="Deep Research runner is unavailable") from exc
 
     async def relay_research():
+        title_task: asyncio.Task[list[str]] | None = None
+        title_emitted = False
+
+        async def _collect_title() -> list[str]:
+            frames: list[str] = []
+            try:
+                async for frame in _generate_identity(chat, task_spec.generate_title_query, prompt.model):
+                    frames.append(frame)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Research title generation failed for chat %s: %s", chat_id_str, exc)
+            return frames
+
         try:
             yield sse_event(
                 "chat",
@@ -316,9 +334,25 @@ async def _research_response(
                     "user_parent_id": user_parent_id_str,
                 },
             )
+            if task_spec.generate_title_query:
+                title_task = asyncio.create_task(_collect_title())
             async for event in subscription:
+                if title_task is not None and not title_emitted and title_task.done():
+                    for frame in title_task.result():
+                        yield frame
+                    title_emitted = True
                 yield sse_event(event["type"], event.get("data", {}))
+            if title_task is not None and not title_emitted:
+                for frame in await title_task:
+                    yield frame
+                title_emitted = True
         finally:
+            if title_task is not None and not title_task.done():
+                title_task.cancel()
+                try:
+                    await title_task
+                except asyncio.CancelledError:
+                    pass
             # Closing the HTTP stream only detaches this listener; the task manager owns execution.
             await subscription.aclose()
 
@@ -429,6 +463,7 @@ class CompletionService:
             file_path_map=file_path_map,
             model=req.model or workspace.default_model or chat.model or "",
             search_mode=search_mode,
+            research_mode=research_mode,
             query=req.message,
             request=request,
             user=user,
@@ -474,6 +509,7 @@ class CompletionService:
                 user_msg_id=user_msg_id,
                 assistant_msg_id=assistant_msg_id,
                 user_parent_id_str=user_parent_id_str,
+                is_new_chat=is_new_chat,
             )
 
         telegram_topic_implicit = (chat.meta or {}).get("telegram_topic_implicit")
