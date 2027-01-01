@@ -634,3 +634,32 @@ def test_snapshot_preserves_subagent_detail_result_error_and_50_numbered_sources
     assert len(s1["result"].encode("utf-8")) == 600
     sb1 = snap["subagents"]["sandbox-1"]
     assert len(sb1["error"].encode("utf-8")) == 500
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_deduplicates_user_turn_with_attached_document_summary(monkeypatch):
+    query = "Summarize attached report"
+    history_content = f"{query}\n[Attached document: report.pdf]\nRevenue rose 12%."
+    captured_messages: list[dict] = []
+
+    async def fake_stream(_session, messages, _tools, tool_choice=None):
+        captured_messages.extend(dict(m) for m in messages)
+
+        async def stream():
+            yield StreamChunk(content="Summary complete.", finish_reason="stop")
+
+        return stream()
+
+    monkeypatch.setattr(orchestrator, "_stream", fake_stream)
+    monkeypatch.setattr(orchestrator, "get_skill", lambda _name: None)
+
+    await orchestrator.run_deep_research(
+        query,
+        _noop_emit,
+        model="anthropic/claude-sonnet-4",
+        history=[{"role": "user", "content": history_content}],
+    )
+
+    user_messages = [m for m in captured_messages if m.get("role") == "user"]
+    assert len(user_messages) == 1
+    assert user_messages[0]["content"] == history_content

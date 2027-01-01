@@ -100,9 +100,16 @@ async def run_deep_research(
         last_content = last_msg.get("content")
         query_stripped = query.strip()
         already_has_query = last_msg.get("role") == "user" and (
-            (isinstance(last_content, str) and last_content.strip() == query_stripped)
+            (
+                isinstance(last_content, str)
+                and (
+                    last_content.strip() == query_stripped
+                    or (bool(query_stripped) and last_content.strip().startswith(query_stripped + "\n"))
+                )
+            )
             or (
-                isinstance(last_content, list)
+                bool(query_stripped)
+                and isinstance(last_content, list)
                 and any(
                     isinstance(p, dict) and p.get("type") == "text" and query_stripped in (p.get("text") or "")
                     for p in last_content
