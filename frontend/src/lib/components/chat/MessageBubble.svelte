@@ -16,7 +16,7 @@
   import { stripArtifactTags } from '$lib/utils/artifacts';
   import { formatRelativeTime, parseServerDate } from '$lib/utils/time';
   import { getGeneratedImageUrl, getGeneratedAudioUrl } from '$lib/api/files';
-  import { t } from 'svelte-i18n';
+  import { t, locale } from 'svelte-i18n';
   import { toast } from 'svelte-sonner';
   import InlineArtifact from '$lib/components/artifacts/InlineArtifact.svelte';
   import ToolExecutionBlock from '$lib/components/chat/ToolExecutionBlock.svelte';
@@ -298,7 +298,7 @@
     });
   });
   let hasTopGrid = $derived(
-    (message.searchImages?.length ?? 0) >= 1 && imageMode !== 'inline',
+    (message.searchImages?.length ?? 0) >= 1 && imageMode === 'top',
   );
   let toolsCost = $derived.by(() => {
     let total = 0;
@@ -309,8 +309,8 @@
     return total;
   });
   let totalCost = $derived((Number(message.cost ?? 0)) + toolsCost);
-  let timestamp = $derived(message.created_at ? formatRelativeTime(message.created_at) : '');
-  let fullDate = $derived(message.created_at ? parseServerDate(message.created_at).toLocaleString() : '');
+  let timestamp = $derived(message.created_at ? formatRelativeTime(message.created_at, $locale) : '');
+  let fullDate = $derived(message.created_at ? parseServerDate(message.created_at).toLocaleString($locale || undefined) : '');
 
   function copyContent() {
     navigator.clipboard.writeText(copyText);
@@ -606,12 +606,12 @@
               {#if totalCost > 0}
                 <div class="text-xs text-subtle flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
                   {#if toolsCost > 0 && message.cost}
-                    <span title="LLM">${Number(message.cost).toFixed(4)}</span>
+                    <span title={($locale ?? '').toLowerCase().startsWith('ru') ? 'Модель' : 'LLM'}>${Number(message.cost).toFixed(4)}</span>
                     {#if imageGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
-                      <span title="Image generation">+${imageGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} img</span>
+                      <span title={($locale ?? '').toLowerCase().startsWith('ru') ? 'Генерация изображений' : 'Image generation'}>+${imageGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} {($locale ?? '').toLowerCase().startsWith('ru') ? 'изобр.' : 'img'}</span>
                     {/if}
                     {#if musicGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
-                      <span title="Music generation">+${musicGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} ♪</span>
+                      <span title={($locale ?? '').toLowerCase().startsWith('ru') ? 'Генерация музыки' : 'Music generation'}>+${musicGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} ♪</span>
                     {/if}
                     <span class="opacity-60">=</span>
                   {/if}

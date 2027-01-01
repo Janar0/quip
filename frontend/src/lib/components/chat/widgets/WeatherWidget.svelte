@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   interface ForecastDay {
     day: string;
     tempMax: string;
@@ -7,7 +9,77 @@
     iconEmoji: string;
   }
 
+  const RU_WIND_DIRS: Record<string, string> = {
+    N: 'С',
+    NNE: 'ССВ',
+    NE: 'СВ',
+    ENE: 'ВСВ',
+    E: 'В',
+    ESE: 'ВЮВ',
+    SE: 'ЮВ',
+    SSE: 'ЮЮВ',
+    S: 'Ю',
+    SSW: 'ЮЮЗ',
+    SW: 'ЮЗ',
+    WSW: 'ЗЮЗ',
+    W: 'З',
+    WNW: 'ЗСЗ',
+    NW: 'СЗ',
+    NNW: 'ССЗ',
+  };
+
+  const RU_WEEKDAYS: Record<string, string> = {
+    mon: 'Пн',
+    monday: 'Пн',
+    tue: 'Вт',
+    tuesday: 'Вт',
+    wed: 'Ср',
+    wednesday: 'Ср',
+    thu: 'Чт',
+    thursday: 'Чт',
+    fri: 'Пт',
+    friday: 'Пт',
+    sat: 'Сб',
+    saturday: 'Сб',
+    sun: 'Вс',
+    sunday: 'Вс',
+  };
+
+  const RU_CONDITIONS: Record<string, string> = {
+    'clear sky': 'Ясно',
+    'mainly clear': 'Преимущественно ясно',
+    'partly cloudy': 'Переменная облачность',
+    overcast: 'Пасмурно',
+    fog: 'Туман',
+    'depositing rime fog': 'Изморозь',
+    'light drizzle': 'Слабая морось',
+    'moderate drizzle': 'Умеренная морось',
+    'dense drizzle': 'Сильная морось',
+    'light freezing drizzle': 'Слабая ледяная морось',
+    'dense freezing drizzle': 'Сильная ледяная морось',
+    'slight rain': 'Небольшой дождь',
+    'moderate rain': 'Умеренный дождь',
+    'heavy rain': 'Сильный дождь',
+    'light freezing rain': 'Небольшой ледяной дождь',
+    'heavy freezing rain': 'Сильный ледяной дождь',
+    'slight snow': 'Небольшой снег',
+    'moderate snow': 'Умеренный снег',
+    'heavy snow': 'Сильный снег',
+    'snow grains': 'Снежная крупа',
+    'slight rain showers': 'Небольшой ливень',
+    'moderate rain showers': 'Ливень',
+    'violent rain showers': 'Сильный ливень',
+    'slight snow showers': 'Небольшой снегопад',
+    'heavy snow showers': 'Сильный снегопад',
+    thunderstorm: 'Гроза',
+    'thunderstorm with slight hail': 'Гроза с небольшим градом',
+    'thunderstorm with heavy hail': 'Гроза с сильным градом',
+    unknown: 'Неизвестно',
+  };
+
   let { data }: { data: Record<string, unknown> } = $props();
+
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   function formatDisplay(value: unknown, suffix = ''): string {
     if (value === null || value === undefined || value === '') return '—';
@@ -16,14 +88,33 @@
     return suffix ? `${text}${suffix}` : text;
   }
 
+  function localizeCondition(raw: string, ru: boolean): string {
+    if (!ru || !raw) return raw;
+    return RU_CONDITIONS[raw.toLowerCase()] ?? raw;
+  }
+
+  function localizeWeekday(raw: string, ru: boolean): string {
+    if (!ru || !raw) return raw;
+    return RU_WEEKDAYS[raw.toLowerCase()] ?? raw;
+  }
+
+  function localizeWindDir(raw: string, ru: boolean): string {
+    if (!ru || !raw) return raw;
+    return RU_WIND_DIRS[raw.toUpperCase()] ?? raw;
+  }
+
   const errorMessage = $derived(
     typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : '',
   );
   const city = $derived(
-    typeof data?.city === 'string' && data.city.trim() ? data.city.trim() : 'Weather',
+    typeof data?.city === 'string' && data.city.trim()
+      ? data.city.trim()
+      : isRu
+        ? 'Погода'
+        : 'Weather',
   );
   const condition = $derived(
-    typeof data?.condition === 'string' ? data.condition.trim() : '',
+    localizeCondition(typeof data?.condition === 'string' ? data.condition.trim() : '', isRu),
   );
   const iconEmoji = $derived(
     typeof data?.icon_emoji === 'string' && data.icon_emoji.trim()
@@ -34,22 +125,29 @@
   const feelsLikeDisplay = $derived(formatDisplay(data?.feels_like, '°'));
   const humidityDisplay = $derived(formatDisplay(data?.humidity, '%'));
   const windDisplay = $derived.by(() => {
-    const speed = formatDisplay(data?.wind_speed, ' m/s');
-    const dir = typeof data?.wind_dir === 'string' ? data.wind_dir.trim() : '';
+    const speed = formatDisplay(data?.wind_speed, isRu ? ' м/с' : ' m/s');
+    const dir = localizeWindDir(
+      typeof data?.wind_dir === 'string' ? data.wind_dir.trim() : '',
+      isRu,
+    );
     if (speed === '—') return '—';
     return dir ? `${speed} ${dir}` : speed;
   });
-  const pressureDisplay = $derived(formatDisplay(data?.pressure, ' mmHg'));
+  const pressureDisplay = $derived(formatDisplay(data?.pressure, isRu ? ' мм рт. ст.' : ' mmHg'));
 
   const forecast = $derived.by((): ForecastDay[] => {
     if (!Array.isArray(data?.forecast)) return [];
+    const ru = isRu;
     return data.forecast.slice(0, 5).map((raw) => {
       const item = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
       return {
-        day: typeof item.day === 'string' ? item.day.trim() : '',
+        day: localizeWeekday(typeof item.day === 'string' ? item.day.trim() : '', ru),
         tempMax: formatDisplay(item.temp_max, '°'),
         tempMin: formatDisplay(item.temp_min, '°'),
-        condition: typeof item.condition === 'string' ? item.condition.trim() : '',
+        condition: localizeCondition(
+          typeof item.condition === 'string' ? item.condition.trim() : '',
+          ru,
+        ),
         iconEmoji:
           typeof item.icon_emoji === 'string' && item.icon_emoji.trim()
             ? item.icon_emoji.trim()
@@ -77,19 +175,19 @@
       </div>
       <div class="ww-details">
         <div class="ww-detail-row">
-          <span class="ww-label">Feels like</span>
+          <span class="ww-label">{isRu ? 'Ощущается' : 'Feels like'}</span>
           <span class="ww-val">{feelsLikeDisplay}</span>
         </div>
         <div class="ww-detail-row">
-          <span class="ww-label">Humidity</span>
+          <span class="ww-label">{isRu ? 'Влажность' : 'Humidity'}</span>
           <span class="ww-val">{humidityDisplay}</span>
         </div>
         <div class="ww-detail-row">
-          <span class="ww-label">Wind</span>
+          <span class="ww-label">{isRu ? 'Ветер' : 'Wind'}</span>
           <span class="ww-val">{windDisplay}</span>
         </div>
         <div class="ww-detail-row">
-          <span class="ww-label">Pressure</span>
+          <span class="ww-label">{isRu ? 'Давление' : 'Pressure'}</span>
           <span class="ww-val">{pressureDisplay}</span>
         </div>
       </div>

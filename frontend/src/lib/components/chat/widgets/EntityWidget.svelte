@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
   import { safeWidgetUrl } from './url';
 
   interface FactItem {
@@ -12,11 +13,12 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
-  function toText(value: unknown): string {
+  function toText(value: unknown, ru = false): string {
     if (typeof value === 'string') return value.trim();
     if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value === 'boolean') return value ? (ru ? 'Да' : 'Yes') : (ru ? 'Нет' : 'No');
     return '';
   }
 
@@ -28,11 +30,12 @@
 
   const facts = $derived.by((): FactItem[] => {
     if (!Array.isArray(data?.facts)) return [];
+    const ru = isRu;
     return data.facts
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
       .map((item) => ({
-        label: toText(item.label),
-        value: toText(item.value),
+        label: toText(item.label, ru),
+        value: toText(item.value, ru),
       }))
       .filter((item) => item.label || item.value);
   });

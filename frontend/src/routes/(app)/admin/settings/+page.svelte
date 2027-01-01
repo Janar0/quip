@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from 'svelte-i18n';
+  import { locale, t } from 'svelte-i18n';
   import { onMount } from 'svelte';
   import { toast } from 'svelte-sonner';
   import { goto } from '$app/navigation';
@@ -7,6 +7,8 @@
   import { D2 } from '$lib/motion';
   import { getModels, getSettings, updateSettings, type ModelInfo } from '$lib/api/admin';
   import AdminPageHeader from '$lib/components/admin/AdminPageHeader.svelte';
+
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   let apiKey = $state('');
   let keyIsSet = $state(false);
@@ -499,9 +501,15 @@
       <section class="card p-4 sm:p-6 space-y-3">
         <h2 class="text-lg font-semibold">{$t('admin.tabs.skills')}</h2>
         <p class="text-sm opacity-60">
-          Каждый инструмент / виджет / артефакт теперь настраивается на своей карточке в разделе
-          <button class="underline text-foreground" onclick={() => goto('/admin/skills')}>Skills</button>:
-          API-ключи, модели, лимиты, шаблоны. Включение/выключение — тумблером на карточке.
+          {#if isRu}
+            Каждый инструмент, виджет и артефакт настраивается на своей карточке в разделе
+            <button class="underline text-foreground" onclick={() => goto('/admin/skills')}>{$t('admin.tabs.skills')}</button>:
+            API-ключи, модели, лимиты, шаблоны. Включение и выключение — тумблером на карточке.
+          {:else}
+            Each tool, widget, and artifact is configured on its card in
+            <button class="underline text-foreground" onclick={() => goto('/admin/skills')}>{$t('admin.tabs.skills')}</button>:
+            API keys, models, limits, and templates. Toggle them on or off directly on the card.
+          {/if}
         </p>
       </section>
 
@@ -522,9 +530,13 @@
       <section class="card p-4 sm:p-6 space-y-4">
         <div class="flex items-center gap-2">
           <svg class="w-5 h-5 opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2v-4M9 21H5a2 2 0 01-2-2v-4m0 0h18"/></svg>
-          <h2 class="text-lg font-semibold">Deep Research</h2>
+          <h2 class="text-lg font-semibold">{isRu ? 'Глубокое исследование' : 'Deep Research'}</h2>
         </div>
-        <p class="text-sm opacity-40">Multi-agent deep research mode. Requires Web Search to be enabled.</p>
+        <p class="text-sm opacity-40">
+          {isRu
+            ? 'Многошаговый режим глубокого исследования. Требует включённого веб-поиска.'
+            : 'Multi-agent deep research mode. Requires Web Search to be enabled.'}
+        </p>
         <label class="flex items-center gap-3 cursor-pointer">
           <input type="checkbox" class="checkbox" checked={researchEnabled} onchange={toggleResearch} />
           <span class="text-sm">{researchEnabled ? $t('common.enabled') : $t('common.disabled')}</span>
@@ -592,13 +604,15 @@
       <section class="card p-4 sm:p-6 space-y-4">
         <div class="flex items-center gap-2">
           <svg class="w-5 h-5 opacity-50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
-          <h2 class="text-lg font-semibold">Archive uploads</h2>
+          <h2 class="text-lg font-semibold">{isRu ? 'Загрузка архивов' : 'Archive uploads'}</h2>
         </div>
         <p class="text-sm opacity-40">
-          Лимит на загрузку архивов (zip / tar / gz / rar / 7z). Содержимое не извлекается на сервере — архив попадает в песочницу, и модель сама решает, что делать.
+          {isRu
+            ? 'Лимит на загрузку архивов (zip / tar / gz / rar / 7z). Содержимое не извлекается на сервере — архив попадает в песочницу, и модель сама решает, что делать.'
+            : 'Upload limit for archives (zip / tar / gz / rar / 7z). Contents are not unpacked on the server — the archive is passed to the sandbox.'}
         </p>
         <label class="space-y-1 block">
-          <span class="text-xs opacity-50">Max size (MB)</span>
+          <span class="text-xs opacity-50">{isRu ? 'Максимальный размер (МБ)' : 'Max size (MB)'}</span>
           <input type="number" class="input w-full" min="1" max="100" bind:value={archiveMaxMb} />
         </label>
         <button class="btn preset-filled-primary-500" onclick={saveArchiveLimit} disabled={saving}>

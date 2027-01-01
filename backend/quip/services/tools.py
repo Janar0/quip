@@ -225,6 +225,15 @@ SEARCH_TOOLS = [
                         "type": "string",
                         "description": "The search query — specific and concise",
                     },
+                    "include_images": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": (
+                            "Set true ONLY when photos genuinely add visual value (places, landmarks, "
+                            "products, dishes, architecture, wildlife, portraits). Leave false for "
+                            "news summaries, quotes, code, prices, or text-only facts."
+                        ),
+                    },
                 },
                 "required": ["query"],
             },
@@ -522,7 +531,8 @@ async def execute_tool_call(
                 return json.dumps({"error": "web_search skill is disabled"})
 
             query = args.get("query", "")
-            response = await web_search(query)
+            include_images = bool(args.get("include_images", False))
+            response = await web_search(query, include_images=include_images)
             result = {
                 "status": response.status,
                 "results": [

@@ -49,11 +49,30 @@ describe('SearchImageGrid fallback and MessageBubble gallery behavior', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 
-  it('auto-displays top SearchImageGrid when >=1 image exists and no inline marker is used', () => {
+  it('does not auto-display unsolicited top SearchImageGrid when no search-image marker is used', () => {
     const { container } = render(MessageBubble, {
       props: {
         message: makeMessage({
           content: 'Overview without inline marker.',
+          searchImages: [
+            {
+              img_src: 'https://img.example.test/one.jpg',
+              source_url: 'https://example.test/one',
+              title: 'Single image',
+            },
+          ],
+        }),
+      },
+    });
+
+    expect(container.querySelector('button[aria-label="search.openImage"]')).toBeNull();
+  });
+
+  it('displays top SearchImageGrid when explicit search-image:all gallery marker is used', () => {
+    const { container } = render(MessageBubble, {
+      props: {
+        message: makeMessage({
+          content: '![](search-image:all)\n\nGallery overview.',
           searchImages: [
             {
               img_src: 'https://img.example.test/one.jpg',

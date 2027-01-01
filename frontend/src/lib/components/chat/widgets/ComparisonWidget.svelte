@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   interface SpecRow {
     label: string;
     value: string;
@@ -16,6 +18,7 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   function toText(value: unknown): string {
     if (typeof value === 'string') return value.trim();
@@ -110,7 +113,7 @@
           {/if}
 
           {#if item.pros.length > 0}
-            <ul class="wcm-list wcm-pros" aria-label="Pros">
+            <ul class="wcm-list wcm-pros" aria-label={isRu ? 'Плюсы' : 'Pros'}>
               {#each item.pros as pro, pIdx (`${pIdx}-${pro}`)}
                 <li class="wcm-list-row">
                   <span class="wcm-mark" aria-hidden="true">+</span>
@@ -121,7 +124,7 @@
           {/if}
 
           {#if item.cons.length > 0}
-            <ul class="wcm-list wcm-cons" aria-label="Cons">
+            <ul class="wcm-list wcm-cons" aria-label={isRu ? 'Минусы' : 'Cons'}>
               {#each item.cons as con, cIdx (`${cIdx}-${con}`)}
                 <li class="wcm-list-row">
                   <span class="wcm-mark" aria-hidden="true">−</span>
@@ -137,7 +140,7 @@
 
   {#if verdict}
     <div class="wcm-verdict">
-      <span class="wcm-verdict-label">Verdict</span>
+      <span class="wcm-verdict-label">{isRu ? 'Итог' : 'Verdict'}</span>
       <p class="wcm-verdict-text">{verdict}</p>
     </div>
   {/if}

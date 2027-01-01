@@ -19,7 +19,21 @@ MAX_IMAGES = 10
 # results are public web data so no per-user partitioning needed.
 _SEARCH_CACHE_TTL = 1800  # 30 min — web pages don't change that fast
 _SEARCH_CACHE_MAX = 128
-_search_cache: dict[tuple[str, str, int], tuple[float, "SearchResponse"]] = {}
+_search_cache: dict[tuple[str, str, int, bool], tuple[float, "SearchResponse"]] = {}
+
+_JUNK_IMAGE_PATTERNS = (
+    ".svg",
+    "favicon",
+    "/avatar",
+    "profile_images",
+    "sprite",
+    "spacer",
+    "blank.gif",
+    "1x1",
+    "/emoji/",
+    "/badge",
+    "/logo",
+)
 
 
 def _search_cache_get(key):
@@ -86,7 +100,15 @@ def _is_http_url(value: object) -> bool:
         return False
 
 
-async def web_search(query: str, max_results: int = 5) -> SearchResponse:
+def _is_useful_search_image(url: object) -> bool:
+    if not _is_http_url(url):
+        return False
+    lowered = str(url).lower()
+    path_only = lowered.split("?", 1)[0]
+    return not any(pat in path_only or pat in lowered for pat in _JUNK_IMAGE_PATTERNS)
+
+
+async def web_search(query: str, max_results: int = 5, *, include_images: bool = False) -> SearchResponse:
     """Dispatch to the configured search provider with explicit outcome metadata."""
     from quip.services.skill_store import get_skill_setting
 
@@ -96,15 +118,15 @@ async def web_search(query: str, max_results: int = 5) -> SearchResponse:
         .lower()
     )
 
-    cache_key = (provider, query.strip(), max_results)
+    cache_key = (provider, query.strip(), max_results, bool(include_images))
     cached = _search_cache_get(cache_key)
     if cached is not None:
         return cached
 
     if provider == "searxng":
-        result = await _searxng_search(query, max_results)
+        result = await _searxng_search(query, max_results, include_images=bool(include_images))
     elif provider == "tavily":
-        result = await _tavily_search(query, max_results)
+        result = await _tavily_search(query, max_results, include_images=bool(include_images))
     else:
         logger.warning("Unsupported web search provider configured: %s", provider)
         result = SearchResponse([], [], error="Web search provider is not configured correctly.")
@@ -115,7 +137,7 @@ async def web_search(query: str, max_results: int = 5) -> SearchResponse:
     return result
 
 
-async def _tavily_search(query: str, max_results: int) -> SearchResponse:
+async def _tavily_search(query: str, max_results: int, *, include_images: bool = False) -> SearchResponse:
     """Search via Tavily API (https://api.tavily.com)."""
     from quip.services.skill_store import get_skill_setting
 
@@ -133,7 +155,7 @@ async def _tavily_search(query: str, max_results: int) -> SearchResponse:
                     "max_results": max_results,
                     "include_answer": False,
                     "include_raw_content": False,
-                    "include_images": True,
+                    "include_images": include_images,
                     "include_image_descriptions": False,
                     "api_key": api_key,
                 },
@@ -157,21 +179,22 @@ async def _tavily_search(query: str, max_results: int) -> SearchResponse:
 
         # Tavily returns images as either a list of strings or list of {url, description}
         images: list[ImageResult] = []
-        for item in data.get("images", []) or []:
-            if isinstance(item, str):
-                if _is_http_url(item):
-                    images.append(ImageResult(img_src=item, source_url=item))
-            elif isinstance(item, dict):
-                url = item.get("url") or ""
-                if _is_http_url(url):
-                    images.append(
-                        ImageResult(
-                            img_src=url,
-                            source_url=item.get("source_url") if _is_http_url(item.get("source_url")) else url,
-                            title=item.get("description", "") or "",
+        if include_images:
+            for item in data.get("images", []) or []:
+                if isinstance(item, str):
+                    if _is_useful_search_image(item):
+                        images.append(ImageResult(img_src=item, source_url=item))
+                elif isinstance(item, dict):
+                    url = item.get("url") or ""
+                    if _is_useful_search_image(url):
+                        images.append(
+                            ImageResult(
+                                img_src=url,
+                                source_url=item.get("source_url") if _is_http_url(item.get("source_url")) else url,
+                                title=item.get("description", "") or "",
+                            )
                         )
-                    )
-        images = images[:MAX_IMAGES]
+            images = images[:MAX_IMAGES]
 
         return SearchResponse(results, images)
     except Exception as e:
@@ -179,8 +202,8 @@ async def _tavily_search(query: str, max_results: int) -> SearchResponse:
         return SearchResponse([], [], error=f"Tavily search is unavailable ({type(e).__name__}).")
 
 
-async def _searxng_search(query: str, max_results: int) -> SearchResponse:
-    """Search via a self-hosted SearXNG instance — runs text + image queries concurrently."""
+async def _searxng_search(query: str, max_results: int, *, include_images: bool = False) -> SearchResponse:
+    """Search via a self-hosted SearXNG instance — fetches images only when requested."""
     from quip.services.skill_store import get_skill_setting
 
     base_url = (
@@ -230,8 +253,8 @@ async def _searxng_search(query: str, max_results: int) -> SearchResponse:
             thumb = item.get("thumbnail_src") or item.get("thumbnail") or ""
             source_url = item.get("url") or ""
             title = item.get("title") or ""
-            valid_img = _is_http_url(img_src)
-            valid_thumb = _is_http_url(thumb)
+            valid_img = _is_useful_search_image(img_src)
+            valid_thumb = _is_useful_search_image(thumb)
             if not valid_img and not valid_thumb:
                 continue
             if not valid_img and valid_thumb:
@@ -250,9 +273,16 @@ async def _searxng_search(query: str, max_results: int) -> SearchResponse:
 
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
-            text_task = asyncio.create_task(_fetch_text(client))
-            img_task = asyncio.create_task(_fetch_images(client))
-            text_results, img_results = await asyncio.gather(text_task, img_task, return_exceptions=True)
+            if include_images:
+                text_task = asyncio.create_task(_fetch_text(client))
+                img_task = asyncio.create_task(_fetch_images(client))
+                text_results, img_results = await asyncio.gather(text_task, img_task, return_exceptions=True)
+            else:
+                try:
+                    text_results = await _fetch_text(client)
+                except Exception as exc:
+                    text_results = exc
+                img_results = []
 
         error = None
         warning = None

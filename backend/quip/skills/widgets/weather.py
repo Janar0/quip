@@ -209,6 +209,34 @@ async def _fetch_gismeteo(lat, lon, city_fallback: str, api_key: str) -> dict:
     }
 
 
+async def _geocode_city(city: str) -> tuple[float, float, str] | None:
+    """Resolve a city name to (lat, lon, localized_name) via Open-Meteo's free geocoding API."""
+    query = city.strip()
+    if not query:
+        return None
+    has_cyrillic = any("\u0400" <= ch <= "\u04ff" for ch in query)
+    lang = "ru" if has_cyrillic else "en"
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            resp = await client.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": query, "count": 1, "language": lang, "format": "json"},
+            )
+            resp.raise_for_status()
+            results = resp.json().get("results") or []
+    except Exception:
+        return None
+    if not results or not isinstance(results[0], dict):
+        return None
+    first = results[0]
+    lat = first.get("latitude")
+    lon = first.get("longitude")
+    if lat is None or lon is None:
+        return None
+    resolved_name = str(first.get("name") or query).strip() or query
+    return float(lat), float(lon), resolved_name
+
+
 async def _fetch_weather(params: dict) -> dict:
     """Fetch current weather + forecast via Open-Meteo (default) or Gismeteo (when key configured)."""
     from quip.services.skill_store import get_skill_setting
@@ -217,15 +245,24 @@ async def _fetch_weather(params: dict) -> dict:
         unwrapped = {}
     elif "params" in params and isinstance(params["params"], dict):
         unwrapped = params["params"]
+    elif "data" in params and isinstance(params["data"], dict) and not params.get("params"):
+        unwrapped = params["data"]
     else:
         unwrapped = params
 
     lat = unwrapped.get("lat") if unwrapped.get("lat") is not None else unwrapped.get("latitude")
     lon = unwrapped.get("lon") if unwrapped.get("lon") is not None else unwrapped.get("longitude")
-    city_fallback = unwrapped.get("city", "")
+    city_fallback = str(unwrapped.get("city") or unwrapped.get("location") or unwrapped.get("q") or "").strip()
+
+    if (lat is None or lon is None) and city_fallback:
+        geocoded = await _geocode_city(city_fallback)
+        if geocoded is None:
+            return {"error": f"Could not find coordinates for city: {city_fallback}"}
+        lat, lon, resolved_name = geocoded
+        city_fallback = resolved_name or city_fallback
 
     if lat is None or lon is None:
-        return {"error": "lat and lon are required for the weather widget"}
+        return {"error": "city or lat and lon are required for the weather widget"}
 
     api_key = get_skill_setting("weather", "gismeteo_api_key", "") or get_setting("gismeteo_api_key", "")
     if api_key:
@@ -240,7 +277,7 @@ async def _handler(payload: dict) -> dict:
 SKILL = {
     "id": "weather",
     "name": "Weather",
-    "description": "Get current weather and forecast for any location. Use when user asks about weather.",
+    "description": 'Get current weather and 5-day forecast for any city. Call use_widget(name="weather", params={"city": "Moscow"}) directly.',
     "category": "widget",
     "icon": "M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41M12 6a6 6 0 100 12 6 6 0 000-12z",
     "type": "api",
@@ -250,14 +287,9 @@ SKILL = {
     "handler": _handler,
     "prompt_instructions": """Widget: weather — show current weather + forecast (Open-Meteo by default, or Gismeteo when configured).
 
-Call: use_widget(name="weather", params={"lat": 55.75, "lon": 37.62, "city": "Moscow"})
-- lat/lon: geographic coordinates (required). Use known values or search for them first.
-- city: human-readable city name for display purposes.
-
-Common coordinates:
-  Moscow: 55.75, 37.62 | Saint Petersburg: 59.93, 30.32 | Novosibirsk: 54.99, 82.90
-  London: 51.51, -0.13 | New York: 40.71, -74.01 | Tokyo: 35.69, 139.69
-  Berlin: 52.52, 13.40 | Paris: 48.85, 2.35 | Beijing: 39.90, 116.40
+Call: use_widget(name="weather", params={"city": "Москва"})
+- city: city name (geocoded automatically when lat/lon are omitted). Always include `city` so the card displays the name instead of coordinates.
+- lat/lon: optional geographic coordinates if you already know them.
 
 The widget renders a card with current conditions + 5-day forecast.
 After the widget, briefly summarize the weather in 1-2 sentences.""",

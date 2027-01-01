@@ -310,7 +310,7 @@ async def test_searxng_image_failure_preserves_text_results_as_partial():
         instance.__aexit__ = AsyncMock(return_value=False)
         MockClient.return_value = instance
 
-        response = await web_search("unique partial search query")
+        response = await web_search("unique partial search query", include_images=True)
 
     assert response.status == "partial"
     assert response.results[0].url == "https://example.com/source"
@@ -347,7 +347,7 @@ async def test_searxng_text_failure_is_not_reported_as_empty_success():
         instance.__aexit__ = AsyncMock(return_value=False)
         MockClient.return_value = instance
 
-        response = await web_search("unique text outage query")
+        response = await web_search("unique text outage query", include_images=True)
 
     assert response.status == "error"
     assert response.error

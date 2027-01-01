@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render } from '@testing-library/svelte';
+import { locale } from 'svelte-i18n';
 import { afterEach, describe, expect, it } from 'vitest';
 import WidgetCard from '../WidgetCard.svelte';
 
 afterEach(() => {
+  locale.set('en');
   cleanup();
 });
 
@@ -45,6 +47,42 @@ describe('Built-in core native widgets', () => {
     for (const day of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) {
       expect(getByText(day)).toBeTruthy();
     }
+  });
+
+  it('localizes weather widget labels, units, weekdays, and WMO conditions in Russian', () => {
+    locale.set('ru');
+    const { container, getByText } = render(WidgetCard, {
+      props: {
+        templateName: 'weather',
+        data: {
+          city: 'Москва',
+          temp: 0,
+          feels_like: -5,
+          humidity: 85,
+          wind_speed: 4.2,
+          wind_dir: 'NW',
+          pressure: 748,
+          condition: 'Partly cloudy',
+          icon_emoji: '⛅',
+          forecast: [
+            { day: 'Mon', temp_max: 2, temp_min: -3, condition: 'Overcast', icon_emoji: '☁️' },
+            { day: 'Tue', temp_max: 1, temp_min: -4, condition: 'Slight snow', icon_emoji: '🌨️' },
+          ],
+          has_forecast: true,
+        },
+      },
+    });
+
+    expect(getByText('Москва')).toBeTruthy();
+    expect(getByText('Переменная облачность')).toBeTruthy();
+    expect(getByText('Ощущается')).toBeTruthy();
+    expect(getByText('Влажность')).toBeTruthy();
+    expect(getByText('Ветер')).toBeTruthy();
+    expect(getByText('Давление')).toBeTruthy();
+    expect(container.textContent).toContain('4.2 м/с СЗ');
+    expect(container.textContent).toContain('748 мм рт. ст.');
+    expect(getByText('Пн')).toBeTruthy();
+    expect(getByText('Вт')).toBeTruthy();
   });
 
   it('renders sports natively with a single events section (2 events) and single standings table (3 teams)', () => {

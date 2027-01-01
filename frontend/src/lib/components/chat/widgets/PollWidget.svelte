@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   interface PollOptionInput {
     label: string;
     description: string;
@@ -15,6 +17,16 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
+
+  function ruVotesWord(count: number): string {
+    const mod100 = Math.abs(count) % 100;
+    const mod10 = mod100 % 10;
+    if (mod100 >= 11 && mod100 <= 19) return 'голосов';
+    if (mod10 === 1) return 'голос';
+    if (mod10 >= 2 && mod10 <= 4) return 'голоса';
+    return 'голосов';
+  }
 
   let voteChoice = $state.raw<{ forData: Record<string, unknown>; index: number } | null>(null);
 
@@ -114,7 +126,9 @@
         </div>
         {#if option.votes > 0 || totalVotes > 0}
           <div class="wpl-votes">
-            {option.votes} {option.votes === 1 ? 'vote' : 'votes'}
+            {isRu
+              ? `${option.votes} ${ruVotesWord(option.votes)}`
+              : `${option.votes} ${option.votes === 1 ? 'vote' : 'votes'}`}
           </div>
         {/if}
       </button>
@@ -123,7 +137,9 @@
 
   {#if totalVotes > 0}
     <div class="wpl-total">
-      {totalVotes} total {totalVotes === 1 ? 'vote' : 'votes'}
+      {isRu
+        ? `Всего ${totalVotes} ${ruVotesWord(totalVotes)}`
+        : `${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'}`}
     </div>
   {/if}
 </div>

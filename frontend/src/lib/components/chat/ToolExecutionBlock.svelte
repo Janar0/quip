@@ -143,7 +143,7 @@
 
   {#if r?.stderr || errorText}
     <div class="mt-1.5 px-3 py-2 rounded-lg" style="background: var(--quip-error-bg); border: 1px solid var(--quip-border)">
-      <span class="text-[9px] font-mono uppercase tracking-widest" style="color: var(--quip-error)">{r?.stderr ? 'stderr' : 'error'}</span>
+      <span class="text-[9px] font-mono uppercase tracking-widest" style="color: var(--quip-error)">{r?.stderr ? 'stderr' : $t('common.error')}</span>
       <pre class="mt-1 text-[11px] whitespace-pre-wrap font-mono leading-relaxed" style="color: var(--quip-error)">{(r?.stderr as string) || errorText}</pre>
     </div>
   {/if}

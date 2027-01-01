@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
   import { theme } from '$lib/stores/theme';
 
   let { content }: { content: string } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
   let container = $state<HTMLDivElement | undefined>(undefined);
   let error = $state('');
   let renderSeq = 0;
@@ -65,7 +67,9 @@
 
 {#if error}
   <div class="p-3">
-    <p class="text-xs mb-2" style="color: var(--quip-error);">Mermaid render error</p>
+    <p class="text-xs mb-2" style="color: var(--quip-error);">
+      {isRu ? 'Ошибка отрисовки диаграммы Mermaid' : 'Mermaid render error'}
+    </p>
     <pre class="text-sm text-subtle whitespace-pre-wrap">{content}</pre>
   </div>
 {/if}

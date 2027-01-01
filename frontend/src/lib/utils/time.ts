@@ -21,12 +21,13 @@ export function getTimeGroup(dateStr: string): string {
   return 'older';
 }
 
-export function formatRelativeTime(dateStr: string): string {
+export function formatRelativeTime(dateStr: string, loc?: string | null): string {
+  const isRu = (loc ?? '').toLowerCase().startsWith('ru');
   const diffMs = Date.now() - parseServerDate(dateStr).getTime();
   const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m`;
+  if (mins < 1) return isRu ? 'только что' : 'just now';
+  if (mins < 60) return isRu ? `${mins} мин` : `${mins}m`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return parseServerDate(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (hours < 24) return isRu ? `${hours} ч` : `${hours}h`;
+  return parseServerDate(dateStr).toLocaleDateString(loc || undefined, { month: 'short', day: 'numeric' });
 }

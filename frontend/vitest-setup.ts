@@ -2,14 +2,29 @@ import '@testing-library/svelte/vitest';
 import { vi } from 'vitest';
 
 // Mock svelte-i18n
-vi.mock('svelte-i18n', () => ({
-  t: {
-    subscribe(fn: (v: (key: string) => string) => void) {
-      fn((key: string) => key);
-      return { unsubscribe: () => {} };
+vi.mock('svelte-i18n', () => {
+  let currentLocale = 'en';
+  const localeSubs = new Set<(v: string) => void>();
+  return {
+    t: {
+      subscribe(fn: (v: (key: string) => string) => void) {
+        fn((key: string) => key);
+        return { unsubscribe: () => {} };
+      },
     },
-  },
-}));
+    locale: {
+      subscribe(fn: (v: string) => void) {
+        localeSubs.add(fn);
+        fn(currentLocale);
+        return { unsubscribe: () => { localeSubs.delete(fn); } };
+      },
+      set(val: string) {
+        currentLocale = val;
+        for (const fn of localeSubs) fn(currentLocale);
+      },
+    },
+  };
+});
 
 // Provide localStorage mock before any module tries to access it
 const _storage: Record<string, string> = {};

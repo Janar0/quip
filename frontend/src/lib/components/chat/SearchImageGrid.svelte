@@ -65,12 +65,12 @@
 <svelte:window onkeydown={handleKey} />
 
 {#if visibleImages.length >= 1}
-  <div class="mb-3 flex gap-1.5 max-w-md">
+  <div class="mb-3.5 flex flex-wrap gap-2 max-w-xl">
     {#each thumbs as img, i (img.img_src)}
       <button
         type="button"
-        class="group relative flex-1 aspect-square rounded-lg overflow-hidden border transition-colors hover:border-outline"
-        style="border-color: var(--quip-border); background: var(--quip-bg-raised)"
+        class="group relative flex-1 min-w-[110px] max-w-[172px] aspect-[4/3] rounded-xl overflow-hidden border transition-colors hover:border-outline"
+        style="border-color: var(--quip-border); background: var(--quip-bg-raised); box-shadow: var(--quip-shadow-elevated)"
         onclick={() => openLightbox(i)}
         aria-label={$t('search.openImage')}
       >
@@ -79,11 +79,11 @@
           alt={img.title || ''}
           loading="lazy"
           referrerpolicy="no-referrer"
-          class="w-full h-full object-cover transition-transform group-hover:scale-105"
+          class="w-full h-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.03]"
           onerror={() => handleImageError(img)}
         />
         {#if i === 3 && overflow > 0}
-          <div class="absolute inset-0 bg-black/60 flex items-center justify-center text-foreground text-sm font-medium">
+          <div class="absolute inset-0 bg-black/55 flex items-center justify-center text-white text-sm font-medium">
             +{overflow}
           </div>
         {/if}

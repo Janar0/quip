@@ -64,13 +64,13 @@
 
   function stepLabel(exec: ToolExecution): string {
     const args = parseArgs(exec);
-    if (exec.name === 'web_search') return args.query ?? 'Searching...';
+    if (exec.name === 'web_search') return args.query ?? $t('search.searching');
     if (exec.name === 'read_url') {
       try {
         const url = new URL(args.url ?? '');
         return url.hostname + url.pathname.slice(0, 40);
       } catch {
-        return args.url?.slice(0, 50) ?? 'Reading page...';
+        return args.url?.slice(0, 50) ?? $t('tools.fetchUrl', { values: { url: '…' } });
       }
     }
     return exec.name;

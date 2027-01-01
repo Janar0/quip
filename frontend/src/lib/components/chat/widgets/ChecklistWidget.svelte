@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   type Priority = 'high' | 'medium' | 'low' | '';
 
   interface ChecklistItemInput {
@@ -14,6 +16,15 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
+
+  function priorityLabel(p: Priority, ru: boolean): string {
+    if (!ru) return p;
+    if (p === 'high') return 'высокий';
+    if (p === 'medium') return 'средний';
+    if (p === 'low') return 'низкий';
+    return p;
+  }
 
   let checkedOverride = $state.raw<{
     forData: Record<string, unknown>;
@@ -121,7 +132,7 @@
               <span class="wcl-row">
                 <span class="wcl-label">{item.label}</span>
                 {#if item.priority}
-                  <span class="wcl-priority wcl-priority-{item.priority}">{item.priority}</span>
+                  <span class="wcl-priority wcl-priority-{item.priority}">{priorityLabel(item.priority, isRu)}</span>
                 {/if}
               </span>
               {#if item.detail}

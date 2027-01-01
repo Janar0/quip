@@ -342,7 +342,7 @@ async def test_searxng_images_omits_hardcoded_engines_and_preserves_thumbnail_sr
         instance.__aexit__ = AsyncMock(return_value=False)
         MockClient.return_value = instance
 
-        response = await web_search("mountain landscape")
+        response = await web_search("mountain landscape", include_images=True)
 
     assert "engines" not in captured_image_params
     assert len(response.images) == 2

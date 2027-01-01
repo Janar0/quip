@@ -55,7 +55,7 @@
 
 {#if $isLoading}
   <div class="flex items-center justify-center min-h-dvh">
-    <p class="opacity-50">Loading...</p>
+    <span class="spinner-ring" aria-label="…" style="width: 18px; height: 18px; border-width: 2px"></span>
   </div>
 {:else}
   {@render children()}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   interface MatchSide {
     name: string;
     score: string;
@@ -17,6 +19,7 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   function displayValue(value: unknown): string {
     if (value === null || value === undefined || value === '') return '—';
@@ -124,13 +127,13 @@
         <thead>
           <tr>
             <th>#</th>
-            <th>Team</th>
-            <th class="ws-num">P</th>
-            <th class="ws-num">W</th>
-            <th class="ws-num">D</th>
-            <th class="ws-num">L</th>
-            <th class="ws-num">GD</th>
-            <th class="ws-num">Pts</th>
+            <th>{isRu ? 'Команда' : 'Team'}</th>
+            <th class="ws-num">{isRu ? 'И' : 'P'}</th>
+            <th class="ws-num">{isRu ? 'В' : 'W'}</th>
+            <th class="ws-num">{isRu ? 'Н' : 'D'}</th>
+            <th class="ws-num">{isRu ? 'П' : 'L'}</th>
+            <th class="ws-num">{isRu ? 'РМ' : 'GD'}</th>
+            <th class="ws-num">{isRu ? 'О' : 'Pts'}</th>
           </tr>
         </thead>
         <tbody>

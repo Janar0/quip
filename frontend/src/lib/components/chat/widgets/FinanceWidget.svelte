@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
+
   interface MetricItem {
     label: string;
     value: string;
@@ -21,6 +23,7 @@
   const MID_Y = PAD_Y + PLOT_H / 2;
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   function toText(value: unknown): string {
     if (typeof value === 'string') return value.trim();
@@ -160,7 +163,7 @@
         preserveAspectRatio="none"
         class="wf-svg"
         role="img"
-        aria-label="Price trend sparkline"
+        aria-label={isRu ? 'График динамики цены' : 'Price trend sparkline'}
       >
         <polygon points={sparkline.areaPoints} class="wf-area" />
         <polyline
@@ -195,7 +198,7 @@
   {/if}
 
   {#if updatedAt}
-    <div class="wf-updated">Updated: {updatedAt}</div>
+    <div class="wf-updated">{isRu ? 'Обновлено:' : 'Updated:'} {updatedAt}</div>
   {/if}
 </div>
 

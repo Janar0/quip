@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
   import { safeWidgetUrl } from './url';
 
   interface IngredientItem {
@@ -8,6 +9,7 @@
   }
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   let servingsOverride = $state.raw<{ forData: Record<string, unknown>; value: number } | null>(null);
   let doneOverride = $state.raw<{ forData: Record<string, unknown>; set: Set<number> } | null>(null);
@@ -137,12 +139,12 @@
 
     <div class="wr-controls">
       <div class="wr-servings">
-        <span>Servings</span>
+        <span>{isRu ? 'Порции' : 'Servings'}</span>
         <div class="wr-serv-group">
           <button
             type="button"
             class="wr-serv-btn"
-            aria-label="Decrease servings"
+            aria-label={isRu ? 'Уменьшить порции' : 'Decrease servings'}
             disabled={currentServings <= 1}
             onclick={() => changeServings(-1)}
           >
@@ -152,7 +154,7 @@
           <button
             type="button"
             class="wr-serv-btn"
-            aria-label="Increase servings"
+            aria-label={isRu ? 'Увеличить порции' : 'Increase servings'}
             onclick={() => changeServings(1)}
           >
             +
@@ -172,14 +174,14 @@
 
       {#if prepTime}
         <div class="wr-meta-pill">
-          <span>prep {prepTime}</span>
+          <span>{isRu ? 'подгот.' : 'prep'} {prepTime}</span>
         </div>
       {/if}
     </div>
 
     {#if ingredients.length > 0}
       <div class="wr-section">
-        <div class="wr-section-title">Ingredients</div>
+        <div class="wr-section-title">{isRu ? 'Ингредиенты' : 'Ingredients'}</div>
         <ul class="wr-ingredients">
           {#each ingredients as item, idx (`${idx}-${item.name}`)}
             <li class="wr-ing">
@@ -196,7 +198,7 @@
 
     {#if steps.length > 0}
       <div class="wr-section">
-        <div class="wr-section-title">Steps</div>
+        <div class="wr-section-title">{isRu ? 'Шаги' : 'Steps'}</div>
         <ol class="wr-steps">
           {#each steps as step, idx (`${idx}-${step}`)}
             {@const done = doneSteps.has(idx)}
@@ -230,7 +232,7 @@
 
     {#if notes}
       <div class="wr-notes">
-        <div class="wr-section-title">Notes</div>
+        <div class="wr-section-title">{isRu ? 'Заметки' : 'Notes'}</div>
         <p class="wr-notes-text">{notes}</p>
       </div>
     {/if}

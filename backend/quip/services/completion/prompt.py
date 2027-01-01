@@ -184,7 +184,12 @@ class PromptBuilder:
                 "SEARCH CITATION RULE: When you use `web_search` or `read_url`, cite every non-obvious "
                 "web-grounded claim inline using the exact `citation_id` numbers ([1], [2], etc.) returned in "
                 "the tool JSON results. Do NOT write a Sources/Источники block or list source URLs at the end "
-                "— Quip renders validated sources automatically. Only present what the tools actually returned."
+                "— Quip renders validated sources automatically. Only present what the tools actually returned.\n"
+                "SEARCH IMAGES: Only set `include_images=true` on `web_search` when photos genuinely add visual "
+                "value (places, landmarks, products, dishes, architecture, wildlife, portraits — NOT quotes, "
+                "news briefs, code, or numbers). When images are returned, embed only 1–3 relevant ones inline "
+                "with `![short caption](search-image:K)` beside the matching paragraph (or `![](search-image:all)` "
+                "only for a multi-photo gallery). Skip off-topic or cropped screenshot images."
             )
 
         admin = get_setting("system_prompt", "").strip()

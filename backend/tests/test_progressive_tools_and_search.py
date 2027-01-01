@@ -206,7 +206,32 @@ async def test_tavily_search_disables_slow_image_descriptions_and_uses_basic_dep
     assert res.status == "success"
     assert captured["include_image_descriptions"] is False
     assert captured["search_depth"] == "basic"
+    assert captured["include_images"] is False
+
+    # Opt-in include_images=True fetches images and filters junk icons/avatars.
+    class _FakeImageClient(_FakeClient):
+        async def post(self, url, **kwargs):
+            captured.update(kwargs["json"])
+            req = httpx.Request("POST", url)
+            return httpx.Response(
+                200,
+                json={
+                    "results": [{"title": "T", "url": "https://example.test", "content": "ok"}],
+                    "images": [
+                        "https://pbs.twimg.com/profile_images/123/avatar.jpg",
+                        "https://example.test/favicon.ico",
+                        "https://example.test/logo.svg",
+                        "https://photos.example.test/moscow-winter.jpg",
+                    ],
+                },
+                request=req,
+            )
+
+    with patch.object(search_service.httpx, "AsyncClient", return_value=_FakeImageClient()):
+        res_img = await search_service.web_search("moscow winter photos", include_images=True)
+
     assert captured["include_images"] is True
+    assert [img.img_src for img in res_img.images] == ["https://photos.example.test/moscow-winter.jpg"]
 
 
 @pytest.mark.asyncio

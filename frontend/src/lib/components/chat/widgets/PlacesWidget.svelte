@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { locale } from 'svelte-i18n';
   import { safeWidgetUrl } from './url';
 
   let { data }: { data: Record<string, unknown> } = $props();
+  const isRu = $derived(($locale ?? '').toLowerCase().startsWith('ru'));
 
   function parseCoord(value: unknown, min: number, max: number): number | null {
     let num: number;
@@ -97,7 +99,7 @@
     <div class="wp-links">
       {#if websiteUrl}
         <a href={websiteUrl} target="_blank" rel="noopener noreferrer" class="wp-link">
-          Website →
+          {isRu ? 'Сайт →' : 'Website →'}
         </a>
       {/if}
       {#if mapUrl}

@@ -353,6 +353,73 @@ async def test_widget_handler_error_returns_tool_error_not_empty_widget(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_weather_geocodes_city_name_automatically_when_coords_omitted(monkeypatch):
+    monkeypatch.setitem(HANDLERS, "weather", weather_skill._handler)
+    monkeypatch.setattr(
+        skill_store,
+        "_skills_cache",
+        {
+            "weather": _fake_skill(
+                "weather",
+                category="widget",
+                skill_type="api",
+                settings={"gismeteo_api_key": ""},
+                settings_schema=weather_skill.SKILL["settings_schema"],
+            )
+        },
+    )
+    urls: list[str] = []
+
+    async def fake_get(url, **kwargs):
+        urls.append(url)
+        if "geocoding-api.open-meteo.com" in url:
+            assert kwargs["params"]["language"] == "ru"
+            return _make_response(
+                200,
+                {"results": [{"name": "Москва", "latitude": 55.7558, "longitude": 37.6173}]},
+            )
+        return _make_response(
+            200,
+            {
+                "current": {
+                    "temperature_2m": -1.2,
+                    "apparent_temperature": -5.4,
+                    "relative_humidity_2m": 85,
+                    "wind_speed_10m": 4.2,
+                    "wind_direction_10m": 135,
+                    "surface_pressure": 997.2,
+                    "weather_code": 3,
+                },
+                "daily": {
+                    "time": ["2027-01-01"],
+                    "temperature_2m_max": [2.0],
+                    "temperature_2m_min": [0.0],
+                    "weather_code": [3],
+                },
+            },
+        )
+
+    with patch.object(
+        weather_skill.httpx,
+        "AsyncClient",
+        side_effect=lambda *a, **kw: _FakeAsyncClient(get_handler=fake_get),
+    ):
+        raw = await execute_tool_call(
+            AsyncMock(),
+            None,
+            str(uuid4()),
+            "use_widget",
+            json.dumps({"name": "weather", "params": {"city": "Москва"}}),
+        )
+
+    parsed = json.loads(raw)
+    assert parsed["widget"] is True
+    assert parsed["data"]["city"] == "Москва"
+    assert parsed["data"]["temp"] == -1
+    assert any("geocoding-api.open-meteo.com" in u for u in urls)
+
+
+@pytest.mark.asyncio
 async def test_sports_mustache_renders_single_table_and_event_list(monkeypatch):
     monkeypatch.setattr(
         skill_store,
