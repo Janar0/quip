@@ -10,11 +10,11 @@
     const currentContent = content;
     const currentTheme = $theme;
     const targetContainer = container;
+    error = '';
     if (!targetContainer) return;
 
     const seq = ++renderSeq;
     let cancelled = false;
-    error = '';
 
     (async () => {
       try {
@@ -52,6 +52,7 @@
         targetContainer.innerHTML = svg;
       } catch (e) {
         if (cancelled || seq !== renderSeq) return;
+        targetContainer.innerHTML = '';
         error = String(e);
       }
     })();
@@ -67,6 +68,5 @@
     <p class="text-xs mb-2" style="color: var(--quip-error);">Mermaid render error</p>
     <pre class="text-sm text-subtle whitespace-pre-wrap">{content}</pre>
   </div>
-{:else}
-  <div bind:this={container} class="p-3 flex justify-center [&_svg]:max-w-full"></div>
 {/if}
+<div bind:this={container} class="p-3 flex justify-center [&_svg]:max-w-full" class:hidden={Boolean(error)}></div>

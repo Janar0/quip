@@ -154,4 +154,26 @@ describe('Artifact renderers live theme reactivity', () => {
       expect.objectContaining({ theme: 'default' }),
     );
   });
+
+  it('recovers from a failed MermaidRenderer render when content updates to valid Mermaid', async () => {
+    mermaidMocks.render
+      .mockRejectedValueOnce(new Error('Syntax error in v1'))
+      .mockResolvedValueOnce({ svg: '<svg data-version="v2"><text>Valid v2</text></svg>' });
+
+    const { container, rerender } = render(MermaidRenderer, {
+      props: { content: 'invalid mermaid %%%' },
+    });
+
+    await waitFor(() => {
+      expect(container.textContent).toContain('Mermaid render error');
+    });
+
+    await rerender({ content: 'flowchart LR; A --> B' });
+
+    await waitFor(() => {
+      expect(container.querySelector('svg[data-version="v2"]')).not.toBeNull();
+    });
+    expect(container.textContent).not.toContain('Mermaid render error');
+    expect(mermaidMocks.render).toHaveBeenCalledTimes(2);
+  });
 });
