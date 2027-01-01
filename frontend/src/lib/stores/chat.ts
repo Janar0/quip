@@ -65,6 +65,9 @@ export interface ResearchStatusInfo {
 export interface ResearchSourceInfo {
   title: string;
   url: string;
+  num?: number;
+  domain?: string;
+  snippet?: string;
 }
 
 export interface ResearchSubAgentInfo {

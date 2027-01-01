@@ -445,3 +445,31 @@ async def test_normal_chat_web_search_collects_search_images_and_annotates_image
     assert saved.status_code == 200
     assistant = next(m for m in saved.json()["messages"] if m["role"] == "assistant")
     assert assistant["search_images"] == expected_images
+
+
+@pytest.mark.asyncio
+async def test_proxy_image_disables_trust_env(client, auth_headers):
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    seen_trust_env: list[bool | None] = []
+    real_client = httpx.AsyncClient
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Type": "image/png"}, content=png_bytes)
+
+    def factory(*args, **kwargs):
+        seen_trust_env.append(kwargs.get("trust_env"))
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", side_effect=_fake_public_dns),
+        patch("quip.routers.proxy.httpx.AsyncClient", side_effect=factory),
+    ):
+        res = await client.get(
+            "/api/proxy/image",
+            params={"url": "https://cdn.example.test/trust-env.png"},
+            headers=auth_headers,
+        )
+
+    assert res.status_code == 200
+    assert seen_trust_env == [False]

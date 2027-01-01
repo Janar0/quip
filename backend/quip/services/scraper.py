@@ -31,6 +31,22 @@ _STREAM_CHUNK_SIZE = 65536
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _TEXT_MIMES = frozenset({"text/plain", "text/markdown", "application/json"})
 _HTML_MIMES = frozenset({"text/html", "application/xhtml+xml"})
+_BINARY_MIME_PREFIXES = ("image/", "audio/", "video/", "font/")
+_BINARY_MIMES = frozenset(
+    {
+        "application/zip",
+        "application/gzip",
+        "application/x-gzip",
+        "application/x-tar",
+        "application/x-bzip2",
+        "application/x-xz",
+        "application/x-7z-compressed",
+        "application/x-rar-compressed",
+        "application/wasm",
+        "application/x-executable",
+        "application/x-msdownload",
+    }
+)
 _BOILERPLATE_SELECTOR = (
     "script, style, noscript, svg, iframe, nav, footer, aside, header, form, "
     '[role="navigation"], [role="banner"], [role="contentinfo"], [aria-hidden="true"]'
@@ -52,6 +68,10 @@ class _OutboundUrlError(ValueError):
 
 class _OversizedResponseError(ValueError):
     """Raised when an upstream response exceeds its streaming byte cap."""
+
+
+class _UnsupportedMediaError(ValueError):
+    """Raised when an upstream response has an unsupported binary media type."""
 
 
 @dataclass
@@ -270,14 +290,20 @@ async def _read_bounded_bytes(response: httpx.Response, *, limit: int, limit_lab
     return bytes(buf)
 
 
+def _is_unsupported_binary_mime(raw_mime: str) -> bool:
+    return raw_mime.startswith(_BINARY_MIME_PREFIXES) or raw_mime in _BINARY_MIMES
+
+
 async def _read_direct_bytes(response: httpx.Response, raw_mime: str) -> bytes:
     content_length = response.headers.get("content-length", "")
+    if _is_unsupported_binary_mime(raw_mime):
+        raise _UnsupportedMediaError(f"Unsupported binary content type: {raw_mime}")
     if raw_mime == "application/pdf":
         return await _read_bounded_bytes(response, limit=MAX_PDF_BYTES, limit_label="15 MB")
     if raw_mime in _HTML_MIMES or raw_mime in _TEXT_MIMES:
         return await _read_bounded_bytes(response, limit=MAX_HTML_BYTES, limit_label="5 MB")
 
-    # Unknown MIME: cap upfront at PDF ceiling, then tighten to 5 MB once magic bytes show non-PDF.
+    # Unknown MIME: cap upfront at PDF ceiling; reject non-PDF octet-stream early and tighten others to 5 MB.
     _check_content_length(content_length, MAX_PDF_BYTES, "15 MB")
     effective_limit: int | None = None
     limit_label = "15 MB"
@@ -285,20 +311,27 @@ async def _read_direct_bytes(response: httpx.Response, raw_mime: str) -> bytes:
     async for chunk in response.aiter_bytes(chunk_size=_STREAM_CHUNK_SIZE):
         if not chunk:
             continue
-        if effective_limit is None and len(buf) + len(chunk) >= 5:
+        if effective_limit is None:
             prefix = (bytes(buf) + chunk)[:5]
-            if prefix.startswith(b"%PDF-"):
-                effective_limit = MAX_PDF_BYTES
-                limit_label = "15 MB"
-            else:
-                effective_limit = MAX_HTML_BYTES
-                limit_label = "5 MB"
-            _check_content_length(content_length, effective_limit, limit_label)
+            if len(prefix) >= 5:
+                if prefix.startswith(b"%PDF-"):
+                    effective_limit = MAX_PDF_BYTES
+                    limit_label = "15 MB"
+                elif raw_mime == "application/octet-stream":
+                    raise _UnsupportedMediaError("Unsupported binary content type: application/octet-stream")
+                else:
+                    effective_limit = MAX_HTML_BYTES
+                    limit_label = "5 MB"
+                _check_content_length(content_length, effective_limit, limit_label)
+            elif raw_mime == "application/octet-stream" and not b"%PDF-".startswith(prefix):
+                raise _UnsupportedMediaError("Unsupported binary content type: application/octet-stream")
 
         current_limit = effective_limit if effective_limit is not None else MAX_PDF_BYTES
         if len(buf) + len(chunk) > current_limit:
             raise _OversizedResponseError(f"Response exceeds {limit_label} size limit")
         buf.extend(chunk)
+    if raw_mime == "application/octet-stream" and not buf.startswith(b"%PDF-"):
+        raise _UnsupportedMediaError("Unsupported binary content type: application/octet-stream")
     return bytes(buf)
 
 
@@ -324,7 +357,7 @@ async def _direct_fetch_rich(url: str, max_chars: int) -> ReadUrlResult:
     """Fetch a public URL via bounded streaming and extract HTML, PDF, or text locally."""
     current_url = await _validate_target(url)
 
-    async with httpx.AsyncClient(timeout=DIRECT_TIMEOUT, follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=DIRECT_TIMEOUT, follow_redirects=False, trust_env=False) as client:
         for redirect_count in range(MAX_REDIRECTS + 1):
             async with client.stream(
                 "GET",
@@ -385,7 +418,7 @@ async def _jina_reader(url: str, max_chars: int) -> str:
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    async with httpx.AsyncClient(timeout=JINA_TIMEOUT, follow_redirects=False) as client:
+    async with httpx.AsyncClient(timeout=JINA_TIMEOUT, follow_redirects=False, trust_env=False) as client:
         async with client.stream(
             "GET",
             f"https://r.jina.ai/{url}",
@@ -419,7 +452,7 @@ async def read_url_with_meta(url: str, max_chars: int = DEFAULT_MAX_CHARS) -> Re
             direct_result.source,
             len(direct_result.content),
         )
-    except (_OutboundUrlError, _OversizedResponseError):
+    except (_OutboundUrlError, _OversizedResponseError, _UnsupportedMediaError):
         raise
     except Exception as exc:
         direct_error = exc

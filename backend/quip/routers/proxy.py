@@ -136,7 +136,7 @@ async def _fetch_image(url: str) -> tuple[bytes, str]:
     except ValueError as exc:
         raise _InvalidImageUrlError(str(exc)) from exc
 
-    async with httpx.AsyncClient(timeout=PROXY_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=PROXY_TIMEOUT, trust_env=False) as client:
         for redirect_count in range(MAX_REDIRECTS + 1):
             try:
                 async with client.stream(

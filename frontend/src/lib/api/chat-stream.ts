@@ -314,6 +314,8 @@ export async function processSSEStream(
   return { chatId, userMessageId, messageId };
 }
 
+const MAX_RESEARCH_SOURCES = 50;
+
 function updateResearchSnapshot(
   messageId: string,
   patch: Partial<ResearchRunInfo['snapshot']>,
@@ -324,9 +326,28 @@ function updateResearchSnapshot(
     const snapshot = { ...m.research.snapshot, ...patch };
     if (patch.errors) snapshot.errors = [...(m.research.snapshot.errors ?? []), ...patch.errors].slice(-20);
     if (patch.sources) {
-      const existing = m.research.snapshot.sources ?? [];
-      const seen = new Set(existing.map((source) => source.url));
-      snapshot.sources = [...existing, ...patch.sources.filter((source) => !seen.has(source.url))].slice(0, 30);
+      const existing = [...(m.research.snapshot.sources ?? [])];
+      const idxByUrl = new Map<string, number>();
+      existing.forEach((source, i) => {
+        if (source.url) idxByUrl.set(source.url, i);
+      });
+      for (const source of patch.sources.slice(0, MAX_RESEARCH_SOURCES)) {
+        if (!source?.url) continue;
+        const idx = idxByUrl.get(source.url);
+        if (idx !== undefined) {
+          const prev = existing[idx];
+          const merged = { ...prev, ...source };
+          if (!source.title && prev.title) merged.title = prev.title;
+          if (source.num === undefined && prev.num !== undefined) merged.num = prev.num;
+          if (!source.domain && prev.domain) merged.domain = prev.domain;
+          if (!source.snippet && prev.snippet) merged.snippet = prev.snippet;
+          existing[idx] = merged;
+        } else if (existing.length < MAX_RESEARCH_SOURCES) {
+          idxByUrl.set(source.url, existing.length);
+          existing.push({ ...source });
+        }
+      }
+      snapshot.sources = existing.slice(0, MAX_RESEARCH_SOURCES);
     }
     return { ...m, research: { ...m.research, snapshot } };
   }));

@@ -403,3 +403,74 @@ async def test_execute_tool_call_read_url_returns_url_title_content():
         "title": "Example Page",
         "content": "Clean extracted body.",
     }
+
+
+@pytest.mark.asyncio
+async def test_binary_mimes_and_non_pdf_octet_stream_fail_without_bs4_or_jina():
+    octet_stream = _CountingByteStream(b"\x89PNG\r\n\x1a\n" + (b"x" * (65536 - 8)), 65536, 20)
+    short_octet_stream = _CountingByteStream(b"PK", 1, 1)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/pic.png":
+            return httpx.Response(200, headers={"Content-Type": "image/png"}, content=b"\x89PNG\r\n\x1a\nbinary")
+        if path == "/archive.zip":
+            return httpx.Response(200, headers={"Content-Type": "application/zip"}, content=b"PK\x03\x04zipdata")
+        if path == "/blob.bin":
+            return httpx.Response(200, headers={"Content-Type": "application/octet-stream"}, stream=octet_stream)
+        if path == "/tiny.bin":
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "application/octet-stream"},
+                stream=short_octet_stream,
+            )
+        return httpx.Response(404)
+
+    mock_bs4 = patch("quip.services.scraper.BeautifulSoup", side_effect=AssertionError("BeautifulSoup must not run"))
+    mock_jina = AsyncMock(side_effect=AssertionError("Jina must not run for unsupported binary media"))
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", return_value=_PUBLIC_DNS),
+        patch("quip.services.scraper.httpx.AsyncClient", side_effect=_make_mock_async_client(handler)),
+        mock_bs4,
+        patch("quip.services.scraper._jina_reader", new=mock_jina),
+    ):
+        for url in (
+            "https://example.test/pic.png",
+            "https://example.test/archive.zip",
+            "https://example.test/blob.bin",
+            "https://example.test/tiny.bin",
+        ):
+            with pytest.raises(scraper._UnsupportedMediaError):
+                await scraper.read_url_with_meta(url)
+
+    mock_jina.assert_not_awaited()
+    assert octet_stream.chunks_read == 1
+    assert octet_stream.closed is True
+    assert short_octet_stream.chunks_read == 1
+    assert short_octet_stream.closed is True
+
+
+@pytest.mark.asyncio
+async def test_scraper_httpx_clients_disable_trust_env():
+    seen_trust_env: list[bool | None] = []
+    real_client = httpx.AsyncClient
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "r.jina.ai":
+            return httpx.Response(200, headers={"Content-Type": "text/markdown"}, content=b"Fallback body")
+        return httpx.Response(200, headers={"Content-Type": "text/html"}, content=b"<html><body></body></html>")
+
+    def factory(*args, **kwargs):
+        seen_trust_env.append(kwargs.get("trust_env"))
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    with (
+        patch("quip.services.url_security.socket.getaddrinfo", return_value=_PUBLIC_DNS),
+        patch("quip.services.scraper.httpx.AsyncClient", side_effect=factory),
+    ):
+        result = await scraper.read_url_with_meta("https://example.test/empty")
+
+    assert result.source == "jina"
+    assert seen_trust_env == [False, False]

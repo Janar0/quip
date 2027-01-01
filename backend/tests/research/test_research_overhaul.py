@@ -663,3 +663,130 @@ async def test_orchestrator_deduplicates_user_turn_with_attached_document_summar
     user_messages = [m for m in captured_messages if m.get("role") == "user"]
     assert len(user_messages) == 1
     assert user_messages[0]["content"] == history_content
+
+
+@pytest.mark.asyncio
+async def test_concurrent_emit_calls_serialize_snapshots_without_regression(db_session):
+    from quip.services.chat_runs import RunExecutionContext
+
+    owner = User(email=f"{uuid4()}@test.dev", username=f"u-{uuid4().hex[:12]}", name="Race User")
+    db_session.add(owner)
+    await db_session.flush()
+    chat = Chat(user_id=owner.id, title="Snapshot race test")
+    db_session.add(chat)
+    await db_session.flush()
+    msg = Message(chat_id=chat.id, role="assistant", content="", model="mock-model")
+    db_session.add(msg)
+    await db_session.flush()
+    run = ChatRun(
+        chat_id=chat.id,
+        user_id=owner.id,
+        assistant_message_id=msg.id,
+        status="queued",
+        model="mock-model",
+        run_metadata={
+            "schema_version": 1,
+            "task_kind": "research",
+            "revision": 1,
+            "context_version": 1,
+            "cancel_requested": False,
+            "steering": [],
+            "snapshot": {},
+        },
+    )
+    db_session.add(run)
+    await db_session.flush()
+    owner_id, chat_id, msg_id, run_id = owner.id, chat.id, msg.id, run.id
+    await db_session.commit()
+
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    orig_update_snapshot = RunExecutionContext.update_snapshot
+    first_write_started = asyncio.Event()
+    second_emit_done = asyncio.Event()
+    active_writes = 0
+    max_active_writes = 0
+    written_sources: list[list[dict]] = []
+
+    async def delayed_update_snapshot(self, **patch):
+        nonlocal active_writes, max_active_writes
+        active_writes += 1
+        max_active_writes = max(max_active_writes, active_writes)
+        try:
+            sources = patch.get("sources")
+            if isinstance(sources, list) and sources:
+                written_sources.append([dict(s) for s in sources])
+                if len(sources) == 1 and not first_write_started.is_set():
+                    first_write_started.set()
+                    try:
+                        await asyncio.wait_for(second_emit_done.wait(), timeout=0.05)
+                    except TimeoutError:
+                        pass
+            return await orig_update_snapshot(self, **patch)
+        finally:
+            active_writes -= 1
+
+    ev1 = ResearchEvent(
+        "sources",
+        {"sources": [{"num": 1, "url": "https://one.example.org/1", "title": "Initial"}]},
+    )
+    ev2 = ResearchEvent(
+        "sources",
+        {
+            "sources": [
+                {"num": 1, "url": "https://one.example.org/1", "title": "Updated"},
+                {"num": 2, "url": "https://two.example.org/2", "title": "Second"},
+            ]
+        },
+    )
+
+    async def fake_runner(_context, *, emit, **_kwargs):
+        task1 = asyncio.create_task(emit(ev1))
+        await asyncio.wait_for(first_write_started.wait(), timeout=2.0)
+
+        async def emit_second():
+            await emit(ev2)
+            second_emit_done.set()
+
+        task2 = asyncio.create_task(emit_second())
+        await asyncio.gather(task1, task2)
+        await emit(ResearchEvent("done", {}))
+
+    task_manager = ChatRunManager(factory, runner_mode="single_process")
+    research_manager = ResearchRunManager(task_manager, runner=fake_runner)
+    with patch.object(RunExecutionContext, "update_snapshot", delayed_update_snapshot):
+        subscription = await research_manager.start(
+            ResearchRunSpec(
+                run=ChatRunSpec(
+                    run_id=run_id,
+                    chat_id=chat_id,
+                    user_id=owner_id,
+                    assistant_message_id=msg_id,
+                    task_kind="research",
+                ),
+                query="race test",
+                model="mock-model",
+            )
+        )
+        try:
+            streamed_events = [ev async for ev in subscription]
+        finally:
+            await subscription.aclose()
+            await task_manager.close()
+
+    expected_sources = [
+        {"num": 1, "url": "https://one.example.org/1", "title": "Updated"},
+        {"num": 2, "url": "https://two.example.org/2", "title": "Second"},
+    ]
+    assert max_active_writes == 1
+    assert len(written_sources) == 2
+    assert written_sources[0] == [{"num": 1, "url": "https://one.example.org/1", "title": "Initial"}]
+    assert written_sources[1] == expected_sources
+
+    source_events = [ev["data"]["sources"] for ev in streamed_events if ev["type"] == "sources"]
+    assert source_events[-1] == expected_sources
+    snapshots = [ev["data"]["snapshot"] for ev in streamed_events if ev["type"] == "research_snapshot"]
+    assert snapshots[-1]["sources"] == expected_sources
+
+    db_session.expire_all()
+    saved_run = (await db_session.execute(select(ChatRun).where(ChatRun.id == run_id))).scalar_one()
+    assert saved_run.run_metadata["snapshot"]["sources"] == expected_sources

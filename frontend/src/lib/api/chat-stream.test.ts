@@ -336,3 +336,58 @@ it('preserves longer live subagent fields, un-synced subagents, steering steps, 
   expect(projected.sources).toEqual(existingMsg.sources);
   expect(projected.searchImages).toEqual(existingMsg.searchImages);
 });
+
+it('keeps up to 50 research sources and merges updated metadata in place by URL', async () => {
+  const initialSources = Array.from({ length: 42 }, (_, idx) => {
+    const num = idx + 1;
+    return {
+      num,
+      title: `Initial ${num}`,
+      url: `https://s${num}.example.org/p`,
+      domain: `s${num}.example.org`,
+    };
+  });
+  const followUpSources = [
+    { num: 2, title: 'Upgraded Title', url: 'https://s2.example.org/p', domain: 'upgraded.example.org' },
+    { title: 'Title Only Update', url: 'https://s3.example.org/p' },
+    { title: '', url: 'https://s4.example.org/p' },
+    ...Array.from({ length: 15 }, (_, idx) => {
+      const num = 43 + idx;
+      return {
+        num,
+        title: `Extra ${num}`,
+        url: `https://s${num}.example.org/p`,
+        domain: `s${num}.example.org`,
+      };
+    }),
+  ];
+
+  await processSSEStream(events([
+    ['chat', { chat_id: 'research-chat', message_id: 'answer', run_id: 'run-1', task_kind: 'research' }],
+    ['sources', { sources: initialSources }],
+    ['sources', { sources: followUpSources }],
+  ]));
+
+  const sources = get(messages).find((m) => m.id === 'answer')?.research?.snapshot.sources ?? [];
+  expect(sources).toHaveLength(50);
+  expect(sources[0].url).toBe('https://s1.example.org/p');
+  expect(sources[49].url).toBe('https://s50.example.org/p');
+  expect(sources[1]).toEqual({
+    num: 2,
+    title: 'Upgraded Title',
+    url: 'https://s2.example.org/p',
+    domain: 'upgraded.example.org',
+  });
+  expect(sources[2]).toEqual({
+    num: 3,
+    title: 'Title Only Update',
+    url: 'https://s3.example.org/p',
+    domain: 's3.example.org',
+  });
+  expect(sources[3]).toEqual({
+    num: 4,
+    title: 'Initial 4',
+    url: 'https://s4.example.org/p',
+    domain: 's4.example.org',
+  });
+});
