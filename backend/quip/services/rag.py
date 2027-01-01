@@ -10,7 +10,7 @@ import logging
 import time
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from quip.core.config import get_setting
@@ -127,6 +127,16 @@ async def retrieve_context(
 
     mmr_lambda = float(get_setting("rag_mmr_lambda", str(MMR_LAMBDA_DEFAULT)))
 
+    file_chat_filter = None
+    chunk_chat_filter = None
+    if not cross_chat:
+        if workspace_id is not None:
+            file_chat_filter = or_(File.chat_id == chat_id, File.chat_id.is_(None))
+            chunk_chat_filter = or_(DocumentChunk.chat_id == chat_id, DocumentChunk.chat_id.is_(None))
+        else:
+            file_chat_filter = File.chat_id == chat_id
+            chunk_chat_filter = DocumentChunk.chat_id == chat_id
+
     # Check for any embeddable docs
     doc_types = ("document", "image", "archive")
     exists_q = select(File.id).where(
@@ -136,8 +146,8 @@ async def retrieve_context(
     )
     if workspace_id is not None:
         exists_q = exists_q.where(File.workspace_id == workspace_id)
-    if not cross_chat:
-        exists_q = exists_q.where(File.chat_id == chat_id)
+    if file_chat_filter is not None:
+        exists_q = exists_q.where(file_chat_filter)
     has_docs = await db.execute(exists_q.limit(1))
     if not has_docs.scalar_one_or_none():
         logger.debug("RAG: no completed documents for chat=%s", chat_id)
@@ -163,11 +173,8 @@ async def retrieve_context(
     )
     if workspace_id is not None:
         chunk_q = chunk_q.where(File.workspace_id == workspace_id)
-    if not cross_chat:
-        chunk_q = chunk_q.where(
-            File.chat_id == chat_id,
-            DocumentChunk.chat_id == chat_id,
-        )
+    if file_chat_filter is not None and chunk_chat_filter is not None:
+        chunk_q = chunk_q.where(file_chat_filter, chunk_chat_filter)
     chunk_q = chunk_q.limit(MAX_CHUNKS_SCANNED)
 
     result = await db.execute(chunk_q)
@@ -207,25 +214,25 @@ async def retrieve_context(
         top = pool[:top_k]
     t_rerank = time.monotonic()
 
-    # Archive markers (no embedding → not ranked, always appended)
+    # Archive markers (no embedding → not ranked, always appended).
+    # Filter embedding is None in Python because SQLAlchemy's default JSON column
+    # stores Python None as JSON 'null', which `IS NULL` does not match on SQLite.
     arch_q = (
         select(DocumentChunk, File.filename, DocumentChunk.content_hash)
         .join(File, DocumentChunk.file_id == File.id)
         .where(
-            DocumentChunk.embedding.is_(None),
             File.user_id == user_id,
             File.file_type == "archive",
         )
     )
     if workspace_id is not None:
         arch_q = arch_q.where(File.workspace_id == workspace_id)
-    if not cross_chat:
-        arch_q = arch_q.where(
-            File.chat_id == chat_id,
-            DocumentChunk.chat_id == chat_id,
-        )
+    if file_chat_filter is not None and chunk_chat_filter is not None:
+        arch_q = arch_q.where(file_chat_filter, chunk_chat_filter)
     arch_result = await db.execute(arch_q)
     for chunk, filename, chash in arch_result.all():
+        if chunk.embedding is not None:
+            continue
         top.append(
             {
                 "content": chunk.content,

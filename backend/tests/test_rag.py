@@ -399,6 +399,223 @@ async def test_cross_chat_rag_never_reads_another_users_chunks(db_session):
     assert [result["content"] for result in results] == ["Owner cross-chat context"]
 
 
+@pytest.mark.asyncio
+async def test_retrieve_context_includes_workspace_level_files_when_cross_chat_false(db_session):
+    """When cross_chat is false and workspace_id is set, workspace files are included and isolated per workspace."""
+    from quip.models.workspace import Workspace
+
+    set_setting("rag_cross_chat", "false")
+    user = User(email="wsrag@test.dev", username="wsrag", name="WS RAG", role="user")
+    db_session.add(user)
+    await db_session.flush()
+
+    ws_a = Workspace(owner_id=user.id, name="Workspace A", is_personal=False)
+    ws_b = Workspace(owner_id=user.id, name="Workspace B", is_personal=False)
+    db_session.add_all([ws_a, ws_b])
+    await db_session.flush()
+
+    chat_a = Chat(user_id=user.id, workspace_id=ws_a.id, title="Chat A")
+    other_chat_a = Chat(user_id=user.id, workspace_id=ws_a.id, title="Other Chat A")
+    db_session.add_all([chat_a, other_chat_a])
+    await db_session.flush()
+
+    ws_a_file = File(
+        user_id=user.id,
+        workspace_id=ws_a.id,
+        chat_id=None,
+        filename="ws_a_guide.txt",
+        content_type="text/plain",
+        size=40,
+        file_type="document",
+        storage_path="ws/a.txt",
+        embedding_status="completed",
+    )
+    ws_b_file = File(
+        user_id=user.id,
+        workspace_id=ws_b.id,
+        chat_id=None,
+        filename="ws_b_secret.txt",
+        content_type="text/plain",
+        size=40,
+        file_type="document",
+        storage_path="ws/b.txt",
+        embedding_status="completed",
+    )
+    other_chat_file = File(
+        user_id=user.id,
+        workspace_id=ws_a.id,
+        chat_id=other_chat_a.id,
+        filename="other_chat.txt",
+        content_type="text/plain",
+        size=40,
+        file_type="document",
+        storage_path="ws/other_chat.txt",
+        embedding_status="completed",
+    )
+    ws_a_archive = File(
+        user_id=user.id,
+        workspace_id=ws_a.id,
+        chat_id=None,
+        filename="ws_a.zip",
+        content_type="application/zip",
+        size=100,
+        file_type="archive",
+        storage_path="ws/a.zip",
+        embedding_status="completed",
+    )
+    ws_b_archive = File(
+        user_id=user.id,
+        workspace_id=ws_b.id,
+        chat_id=None,
+        filename="ws_b.zip",
+        content_type="application/zip",
+        size=100,
+        file_type="archive",
+        storage_path="ws/b.zip",
+        embedding_status="completed",
+    )
+    db_session.add_all([ws_a_file, ws_b_file, other_chat_file, ws_a_archive, ws_b_archive])
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            DocumentChunk(
+                file_id=ws_a_file.id,
+                chat_id=None,
+                chunk_index=0,
+                content="Workspace A shared knowledge",
+                embedding=[1.0, 0.0],
+                token_count=4,
+            ),
+            DocumentChunk(
+                file_id=ws_b_file.id,
+                chat_id=None,
+                chunk_index=0,
+                content="Workspace B secret knowledge",
+                embedding=[1.0, 0.0],
+                token_count=4,
+            ),
+            DocumentChunk(
+                file_id=other_chat_file.id,
+                chat_id=other_chat_a.id,
+                chunk_index=0,
+                content="Unrelated chat private note",
+                embedding=[1.0, 0.0],
+                token_count=4,
+            ),
+            DocumentChunk(
+                file_id=ws_a_archive.id,
+                chat_id=None,
+                chunk_index=0,
+                content="[archive: ws_a.zip]",
+                embedding=None,
+                token_count=0,
+                chunk_metadata={"source": "archive"},
+            ),
+            DocumentChunk(
+                file_id=ws_b_archive.id,
+                chat_id=None,
+                chunk_index=0,
+                content="[archive: ws_b.zip]",
+                embedding=None,
+                token_count=0,
+                chunk_metadata={"source": "archive"},
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    with patch("quip.services.rag.get_embeddings", new_callable=AsyncMock, return_value=[[1.0, 0.0]]):
+        results = await retrieve_context(
+            "shared knowledge",
+            chat_id=chat_a.id,
+            user_id=user.id,
+            db=db_session,
+            top_k=5,
+            workspace_id=ws_a.id,
+        )
+
+    assert [r["content"] for r in results] == ["Workspace A shared knowledge", "[archive: ws_a.zip]"]
+
+
+@pytest.mark.asyncio
+async def test_retrieve_context_non_workspace_chat_does_not_leak_workspace_files(db_session):
+    """When workspace_id is None and cross_chat is false, workspace-level files do not leak into the chat."""
+    from quip.models.workspace import Workspace
+
+    set_setting("rag_cross_chat", "false")
+    user = User(email="nowsr@test.dev", username="nowsr", name="NoWS RAG", role="user")
+    db_session.add(user)
+    await db_session.flush()
+
+    ws = Workspace(owner_id=user.id, name="Private WS", is_personal=False)
+    db_session.add(ws)
+    await db_session.flush()
+
+    chat = Chat(user_id=user.id, workspace_id=None, title="Standalone chat")
+    db_session.add(chat)
+    await db_session.flush()
+
+    ws_file = File(
+        user_id=user.id,
+        workspace_id=ws.id,
+        chat_id=None,
+        filename="ws_only.txt",
+        content_type="text/plain",
+        size=20,
+        file_type="document",
+        storage_path="ws/only.txt",
+        embedding_status="completed",
+    )
+    chat_file = File(
+        user_id=user.id,
+        workspace_id=None,
+        chat_id=chat.id,
+        filename="chat_own.txt",
+        content_type="text/plain",
+        size=20,
+        file_type="document",
+        storage_path="chat/own.txt",
+        embedding_status="completed",
+    )
+    db_session.add_all([ws_file, chat_file])
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            DocumentChunk(
+                file_id=ws_file.id,
+                chat_id=None,
+                chunk_index=0,
+                content="Workspace-only secret",
+                embedding=[1.0, 0.0],
+                token_count=3,
+            ),
+            DocumentChunk(
+                file_id=chat_file.id,
+                chat_id=chat.id,
+                chunk_index=0,
+                content="Chat-specific note",
+                embedding=[0.9, 0.1],
+                token_count=3,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    with patch("quip.services.rag.get_embeddings", new_callable=AsyncMock, return_value=[[1.0, 0.0]]):
+        results = await retrieve_context(
+            "secret or note",
+            chat_id=chat.id,
+            user_id=user.id,
+            db=db_session,
+            top_k=5,
+            workspace_id=None,
+        )
+
+    assert [r["content"] for r in results] == ["Chat-specific note"]
+
+
 # ── Helper ──────────────────────────────────────────────────────────────────
 
 

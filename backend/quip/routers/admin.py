@@ -22,6 +22,7 @@ from quip.models.user import Auth, User
 from quip.models.workspace import Workspace
 from quip.providers.openrouter import get_key_info
 from quip.providers.openrouter import list_models as or_list_models
+from quip.routers.files import ARCHIVE_MAX_CEILING_MB
 from quip.routers.models import get_cached_models, invalidate_openrouter_models_cache
 from quip.services import model_updater
 from quip.services.auth import hash_password
@@ -110,7 +111,7 @@ class SettingsResponse(BaseModel):
     mistral_api_key_set: bool = False
     ocr_provider: str = "auto"
     ocr_tesseract_langs: str = "eng+rus"
-    archive_max_mb: int = 150
+    archive_max_mb: int = ARCHIVE_MAX_CEILING_MB
     tool_gating_enabled: bool = False
     telegram_bot_token_set: bool = False
     telegram_allowed_user_ids: str = ""
@@ -155,7 +156,10 @@ async def get_settings(user: User = Depends(get_admin_user)):
         mistral_api_key_set=bool(get_setting("mistral_api_key")),
         ocr_provider=get_setting("ocr_provider", "auto"),
         ocr_tesseract_langs=get_setting("ocr_tesseract_langs", "eng+rus"),
-        archive_max_mb=int(get_setting("archive_max_mb", "150")),
+        archive_max_mb=max(
+            1,
+            min(int(get_setting("archive_max_mb", str(ARCHIVE_MAX_CEILING_MB))), ARCHIVE_MAX_CEILING_MB),
+        ),
         tool_gating_enabled=get_bool_setting("tool_gating_enabled", False),
         telegram_bot_token_set=bool(get_setting("telegram_bot_token")),
         telegram_allowed_user_ids=get_setting("telegram_allowed_user_ids", ""),
@@ -190,6 +194,11 @@ async def update_settings(
     request: Request,
     user: User = Depends(get_admin_user),
 ):
+    if data.archive_max_mb is not None and not (1 <= data.archive_max_mb <= ARCHIVE_MAX_CEILING_MB):
+        raise HTTPException(
+            status_code=400,
+            detail=f"archive_max_mb must be between 1 and {ARCHIVE_MAX_CEILING_MB}",
+        )
     async with _model_settings_lock:
         for key, val in data.model_dump(exclude_none=True).items():
             if key in _JSON_SETTING_FIELDS:

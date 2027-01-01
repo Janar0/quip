@@ -272,3 +272,145 @@ async def test_upload_applies_exif_orientation(client, auth_headers, tmp_upload_
     # After EXIF transpose of orientation 6: width and height should be swapped
     assert img.size[0] == 1, f"Expected width=1 after 90° rotation, got {img.size[0]}"
     assert img.size[1] == 2, f"Expected height=2 after 90° rotation, got {img.size[1]}"
+
+
+@pytest.mark.asyncio
+async def test_html_and_svg_served_as_attachment_with_nosniff_and_sandbox_csp(client, auth_headers, tmp_upload_dir):
+    """Active/non-raster types are forced to attachment + nosniff + sandbox CSP; safe rasters allow inline."""
+    set_setting("rag_enabled", "false")
+
+    upload_res = await client.post(
+        "/api/files/upload",
+        headers=auth_headers,
+        files=[
+            ("files", ("evil.html", b"<script>alert(1)</script>", "text/html")),
+            ("files", ("../../evil.svg", b"<svg onload=alert(1)></svg>", "image/svg+xml")),
+            ("files", ("отчет.html", b"<h1>Hi</h1>", "text/html; charset=utf-8")),
+            ("files", ('bad"\r\nX-Injected: 1.js', b"alert(1)", "application/javascript")),
+            ("files", ("safe.png", _png_bytes(), "image/png")),
+            ("files", ("doc.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")),
+        ],
+    )
+    assert upload_res.status_code == 200
+    uploaded = upload_res.json()["files"]
+
+    html_res = await client.get(f"/api/files/{uploaded[0]['id']}", headers=auth_headers)
+    assert html_res.status_code == 200
+    assert html_res.headers["x-content-type-options"] == "nosniff"
+    assert html_res.headers["content-disposition"].startswith("attachment")
+    assert "sandbox" in html_res.headers["content-security-policy"]
+
+    svg_res = await client.get(f"/api/files/{uploaded[1]['id']}", headers=auth_headers)
+    assert svg_res.status_code == 200
+    assert svg_res.headers["x-content-type-options"] == "nosniff"
+    svg_cd = svg_res.headers["content-disposition"]
+    assert svg_cd.startswith("attachment")
+    assert ".." not in svg_cd
+    assert 'filename="evil.svg"' in svg_cd
+    assert "filename*=UTF-8''evil.svg" in svg_cd
+    assert "sandbox" in svg_res.headers["content-security-policy"]
+
+    cyrillic_res = await client.get(f"/api/files/{uploaded[2]['id']}", headers=auth_headers)
+    assert cyrillic_res.status_code == 200
+    assert cyrillic_res.headers["x-content-type-options"] == "nosniff"
+    cyr_cd = cyrillic_res.headers["content-disposition"]
+    assert cyr_cd.startswith("attachment")
+    assert 'filename="download.html"' in cyr_cd
+    assert "filename*=UTF-8''%D0%BE%D1%82%D1%87%D0%B5%D1%82.html" in cyr_cd
+    assert "sandbox" in cyrillic_res.headers["content-security-policy"]
+
+    js_res = await client.get(f"/api/files/{uploaded[3]['id']}", headers=auth_headers)
+    assert js_res.status_code == 200
+    assert js_res.headers["x-content-type-options"] == "nosniff"
+    assert "x-injected" not in {k.lower() for k in js_res.headers.keys()}
+    js_cd = js_res.headers["content-disposition"]
+    assert js_cd.startswith("attachment")
+    assert "\r" not in js_cd and "\n" not in js_cd
+    assert "sandbox" in js_res.headers["content-security-policy"]
+
+    png_res = await client.get(f"/api/files/{uploaded[4]['id']}", headers=auth_headers)
+    assert png_res.status_code == 200
+    assert png_res.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in png_res.headers
+
+    pdf_res = await client.get(f"/api/files/{uploaded[5]['id']}", headers=auth_headers)
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["x-content-type-options"] == "nosniff"
+    assert "content-disposition" not in pdf_res.headers
+    assert "sandbox" in pdf_res.headers["content-security-policy"]
+
+
+@pytest.mark.asyncio
+async def test_oversized_document_rejected_with_413(client, auth_headers, tmp_upload_dir, monkeypatch):
+    """Documents exceeding DOCUMENT_MAX_BYTES return HTTP 413 without buffering past the cap."""
+    from fastapi import HTTPException
+
+    import quip.routers.files as files_mod
+
+    set_setting("rag_enabled", "false")
+    monkeypatch.setattr(files_mod, "DOCUMENT_MAX_BYTES", 1024)
+
+    res = await client.post(
+        "/api/files/upload",
+        headers=auth_headers,
+        files=[("files", ("big.txt", b"x" * 2048, "text/plain"))],
+    )
+    assert res.status_code == 413
+
+    # Verify _read_bounded stops reading once max_bytes is exceeded
+    class CountingUpload:
+        def __init__(self, payload: bytes):
+            self._payload = payload
+            self._pos = 0
+            self.bytes_read = 0
+
+        async def read(self, size: int = -1) -> bytes:
+            if size < 0:
+                chunk = self._payload[self._pos :]
+            else:
+                chunk = self._payload[self._pos : self._pos + size]
+            self._pos += len(chunk)
+            self.bytes_read += len(chunk)
+            return chunk
+
+    reader = CountingUpload(b"z" * (5 * 1024 * 1024))
+    with pytest.raises(HTTPException) as exc_info:
+        await files_mod._read_bounded(reader, 1024)
+    assert exc_info.value.status_code == 413
+    assert reader.bytes_read <= 1025
+
+
+@pytest.mark.asyncio
+async def test_archive_max_mb_ceiling_aligned_at_100mb(client, auth_headers, tmp_upload_dir, monkeypatch):
+    """Admin defaults/validates archive_max_mb to 100 MB, and files router clamps higher DB values to 100 MB."""
+    import quip.routers.files as files_mod
+
+    settings_res = await client.get("/api/admin/settings", headers=auth_headers)
+    assert settings_res.status_code == 200
+    assert settings_res.json()["archive_max_mb"] == 100
+
+    bad_res = await client.put("/api/admin/settings", headers=auth_headers, json={"archive_max_mb": 150})
+    assert bad_res.status_code in (400, 422)
+
+    set_setting("archive_max_mb", "200")
+    clamped_res = await client.get("/api/admin/settings", headers=auth_headers)
+    assert clamped_res.status_code == 200
+    assert clamped_res.json()["archive_max_mb"] == 100
+
+    # Verify files.py enforces ARCHIVE_MAX_CEILING_MB even if setting is higher than 100
+    assert files_mod.ARCHIVE_MAX_CEILING_MB == 100
+    seen_limits: list[int] = []
+    orig_read_bounded = files_mod._read_bounded
+
+    async def spy_read_bounded(upload, max_bytes, *args, **kwargs):
+        seen_limits.append(max_bytes)
+        return await orig_read_bounded(upload, max_bytes, *args, **kwargs)
+
+    monkeypatch.setattr(files_mod, "_read_bounded", spy_read_bounded)
+    res = await client.post(
+        "/api/files/upload",
+        headers=auth_headers,
+        files=[("files", ("tiny.zip", b"PK\x05\x06" + b"\x00" * 18, "application/zip"))],
+    )
+    assert res.status_code == 200
+    assert seen_limits == [100 * 1024 * 1024]

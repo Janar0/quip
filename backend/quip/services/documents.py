@@ -469,6 +469,25 @@ async def _extract_image(path: Path, mime: str) -> ExtractionResult:
 # ---------- Chunking (preserves page provenance) ----------
 
 
+def _get_token_counter():
+    """Return a tiktoken-backed token counter, falling back cleanly when offline."""
+    try:
+        import tiktoken
+
+        enc = tiktoken.get_encoding("cl100k_base")
+
+        def count_tokens(text: str) -> int:
+            return len(enc.encode(text))
+
+        return count_tokens
+    except Exception:
+
+        def count_tokens(text: str) -> int:
+            return max(1, len(text) // 4) if text else 0
+
+        return count_tokens
+
+
 def chunk_pages(
     pages: list[PageContent],
     max_tokens: int = 512,
@@ -482,17 +501,7 @@ def chunk_pages(
     if not pages:
         return []
 
-    try:
-        import tiktoken
-
-        enc = tiktoken.get_encoding("cl100k_base")
-
-        def count_tokens(text: str) -> int:
-            return len(enc.encode(text))
-    except ImportError:
-
-        def count_tokens(text: str) -> int:
-            return len(text) // 4
+    count_tokens = _get_token_counter()
 
     out: list[tuple[str, dict, str]] = []
     for page in pages:
@@ -524,6 +533,8 @@ def _chunk_one(text: str, max_tokens: int, overlap_tokens: int, count_tokens) ->
     3. Markdown headings anchor new chunks so a heading isn't orphaned from
        its body text.
     """
+    overlap_tokens = max(0, min(overlap_tokens, max(0, max_tokens - 1)))
+
     # Split on section boundaries first
     sections = _SECTION_BREAK_RE.split(text)
     # Further split long sections on headings
@@ -532,19 +543,19 @@ def _chunk_one(text: str, max_tokens: int, overlap_tokens: int, count_tokens) ->
         sec = sec.strip()
         if not sec:
             continue
-        # Split on heading boundaries but keep heading with following text
-        heading_splits = _HEADING_RE.split(sec)
-        if len(heading_splits) > 1:
-            # Re-attach headings — re.finditer gives us the actual heading lines
+        # Split on heading boundaries: emit preamble standalone, then pair each heading with its body
+        parts = _HEADING_RE.split(sec)
+        if len(parts) > 1:
             headings: list[str] = [m.group(0) for m in _HEADING_RE.finditer(sec)]
-            for i, part in enumerate(heading_splits):
-                part = part.strip()
-                if not part:
-                    continue
-                if i < len(headings):
-                    segments.append(headings[i] + "\n" + part)
+            preamble = parts[0].strip()
+            if preamble:
+                segments.append(preamble)
+            for i, heading in enumerate(headings):
+                body = parts[i + 1].strip()
+                if body:
+                    segments.append(heading + "\n" + body)
                 else:
-                    segments.append(part)
+                    segments.append(heading)
         else:
             segments.append(sec)
 
@@ -579,8 +590,9 @@ def _chunk_one(text: str, max_tokens: int, overlap_tokens: int, count_tokens) ->
                 cur, cur_tok = [], 0
             # Split oversized segment by approximate char slices
             char_per_token = len(seg) / st if st > 0 else 4
-            chunk_chars = int(max_tokens * char_per_token)
-            for offset in range(0, len(seg), chunk_chars - int(overlap_tokens * char_per_token)):
+            chunk_chars = max(1, int(max_tokens * char_per_token))
+            step = max(1, chunk_chars - int(overlap_tokens * char_per_token))
+            for offset in range(0, len(seg), step):
                 sub = seg[offset : offset + chunk_chars].strip()
                 if sub:
                     chunks.append(sub)
@@ -649,7 +661,7 @@ async def process_file(file_id: UUID, db: AsyncSession) -> None:
             return
 
         if not ext_result.pages or not any(p.text.strip() for p in ext_result.pages):
-            file_record.embedding_status = "failed"
+            file_record.embedding_status = "skipped" if file_record.file_type == "image" else "failed"
             await db.commit()
             return
 
@@ -680,17 +692,7 @@ async def process_file(file_id: UUID, db: AsyncSession) -> None:
             await db.commit()
             return
 
-        try:
-            import tiktoken
-
-            enc = tiktoken.get_encoding("cl100k_base")
-
-            def count_tokens(text: str) -> int:
-                return len(enc.encode(text))
-        except ImportError:
-
-            def count_tokens(text: str) -> int:
-                return len(text) // 4
+        count_tokens = _get_token_counter()
 
         for i, ((text, meta, chash), embedding) in enumerate(zip(chunks_with_meta, embeddings)):
             db.add(

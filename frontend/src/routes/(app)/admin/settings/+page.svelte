@@ -32,7 +32,7 @@
   let mistralKeyIsSet = $state(false);
   let ocrProvider = $state('auto');
   let ocrTesseractLangs = $state('eng+rus');
-  let archiveMaxMb = $state(150);
+  let archiveMaxMb = $state(100);
   let qwenVoiceEnabled = $state(false);
   let qwenRealtimeEndpoint = $state('https://maas.qwencloudapi.com/api/v1/webrtc/realtime');
   let qwenRealtimeModel = $state('qwen-audio-3.1-realtime-plus');
@@ -68,7 +68,7 @@
     mistralKeyIsSet = settings.mistral_api_key_set ?? false;
     ocrProvider = settings.ocr_provider ?? 'auto';
     ocrTesseractLangs = settings.ocr_tesseract_langs ?? 'eng+rus';
-    archiveMaxMb = settings.archive_max_mb ?? 150;
+    archiveMaxMb = settings.archive_max_mb ?? 100;
     qwenVoiceEnabled = settings.qwen_voice_enabled ?? false;
     qwenRealtimeEndpoint = settings.qwen_realtime_endpoint ?? 'https://maas.qwencloudapi.com/api/v1/webrtc/realtime';
     qwenRealtimeModel = settings.qwen_realtime_model ?? 'qwen-audio-3.1-realtime-plus';
@@ -599,7 +599,7 @@
         </p>
         <label class="space-y-1 block">
           <span class="text-xs opacity-50">Max size (MB)</span>
-          <input type="number" class="input w-full" min="1" max="2048" bind:value={archiveMaxMb} />
+          <input type="number" class="input w-full" min="1" max="100" bind:value={archiveMaxMb} />
         </label>
         <button class="btn preset-filled-primary-500" onclick={saveArchiveLimit} disabled={saving}>
           {saving ? '...' : $t('common.save')}

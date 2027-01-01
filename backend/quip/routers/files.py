@@ -3,8 +3,10 @@
 import asyncio
 import hashlib
 import mimetypes
+import re
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
@@ -36,7 +38,13 @@ DOCUMENT_TYPES = {
     "application/epub+zip",
 }
 VIDEO_TYPES = {"video/mp4", "video/webm", "video/mpeg", "video/quicktime", "video/x-msvideo"}
+IMAGE_MAX_BYTES = 25 * 1024 * 1024  # 25 MB
+DOCUMENT_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 VIDEO_MAX_BYTES = 100 * 1024 * 1024  # 100 MB
+ARCHIVE_MAX_CEILING_MB = 100
+UPLOAD_READ_CHUNK_BYTES = 1024 * 1024  # 1 MB
+SAFE_INLINE_IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
+SANDBOX_CSP = "default-src 'none'; sandbox"
 ARCHIVE_TYPES = {
     "application/zip",
     "application/x-zip-compressed",
@@ -104,6 +112,86 @@ def _normalize_image(data: bytes, content_type: str, max_size: int = 2 * 1024 * 
         return data
 
 
+def _base_mime_type(content_type: str | None) -> str:
+    """Normalize a MIME header to its lowercase media type without parameters."""
+    if not content_type:
+        return ""
+    return content_type.split(";", 1)[0].strip().lower()
+
+
+def _format_size_limit(max_bytes: int) -> str:
+    if max_bytes >= 1024 * 1024 and max_bytes % (1024 * 1024) == 0:
+        return f"{max_bytes // (1024 * 1024)} MB"
+    return f"{max_bytes} bytes"
+
+
+async def _read_bounded(upload: UploadFile, max_bytes: int, label: str = "File") -> bytes:
+    """Read an uploaded file in chunks up to 1 MB and raise HTTP 413 once max_bytes is exceeded."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        read_size = min(UPLOAD_READ_CHUNK_BYTES, max_bytes - total + 1)
+        chunk = await upload.read(read_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail=f"{label} too large (max {_format_size_limit(max_bytes)})")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _upload_limit_for_type(file_type: str) -> tuple[int, str]:
+    """Return (max_bytes, human_label) for a classified upload type."""
+    if file_type == "image":
+        return IMAGE_MAX_BYTES, "Image file"
+    if file_type == "video":
+        return VIDEO_MAX_BYTES, "Video file"
+    if file_type == "archive":
+        raw_archive_mb = get_setting("archive_max_mb", str(ARCHIVE_MAX_CEILING_MB))
+        try:
+            configured_mb = int(raw_archive_mb)
+        except (TypeError, ValueError):
+            configured_mb = ARCHIVE_MAX_CEILING_MB
+        clamped_mb = max(1, min(configured_mb, ARCHIVE_MAX_CEILING_MB))
+        return clamped_mb * 1024 * 1024, "Archive"
+    return DOCUMENT_MAX_BYTES, "Document"
+
+
+def _sanitize_download_filename(filename: str | None) -> tuple[str, str]:
+    """Return (ascii_fallback, utf8_filename) safe for Content-Disposition headers."""
+    raw = (filename or "download").replace("\\", "/")
+    cleaned = "".join(ch for ch in raw if 0x20 <= ord(ch) != 0x7F)
+    base = cleaned.rsplit("/", 1)[-1].strip()
+    if not base or base in (".", ".."):
+        return "download", "download"
+
+    def _to_safe_ascii(part: str) -> str:
+        chars: list[str] = []
+        for ch in part:
+            if ch.isascii() and ch not in ('"', "\\", ";"):
+                chars.append(ch)
+            elif ch in (" ", "\t"):
+                chars.append("_")
+        return re.sub(r"\s+", "_", "".join(chars)).strip(" .")
+
+    stem, dot, ext = base.rpartition(".")
+    if dot:
+        ascii_stem = _to_safe_ascii(stem) or "download"
+        ascii_ext = _to_safe_ascii(ext)
+        ascii_name = f"{ascii_stem}.{ascii_ext}" if ascii_ext else ascii_stem
+    else:
+        ascii_name = _to_safe_ascii(base) or "download"
+    return ascii_name, base
+
+
+def _attachment_content_disposition(filename: str | None) -> str:
+    """Build an RFC 6266 / RFC 5987 attachment Content-Disposition header."""
+    ascii_name, utf8_name = _sanitize_download_filename(filename)
+    encoded = quote(utf8_name, safe="!#$&+-.^_`|~")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded}"
+
+
 @router.post("/upload")
 async def upload_files(
     files: list[UploadFile] = FastAPIFile(...),
@@ -137,22 +225,16 @@ async def upload_files(
     pending_file_ids: list[UUID] = []
 
     for upload in files:
-        data = await upload.read()
         content_type = upload.content_type or "application/octet-stream"
-        file_type = _classify_file(content_type)
+        file_type = _classify_file(_base_mime_type(content_type))
 
-        # Resize large images; reject oversized videos and archives
+        # Enforce per-type upload size cap before buffering full payload
+        max_bytes, limit_label = _upload_limit_for_type(file_type)
+        data = await _read_bounded(upload, max_bytes, limit_label)
+
+        # Resize large images after bounded read
         if file_type == "image":
-            data = _normalize_image(data, content_type)
-        elif file_type == "video" and len(data) > VIDEO_MAX_BYTES:
-            raise HTTPException(status_code=413, detail="Video file too large (max 100 MB)")
-        elif file_type == "archive":
-            archive_max = int(get_setting("archive_max_mb", "150")) * 1024 * 1024
-            if len(data) > archive_max:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"Archive too large (max {archive_max // (1024 * 1024)} MB)",
-                )
+            data = _normalize_image(data, _base_mime_type(content_type))
 
         # Hash for dedup
         file_hash = hashlib.sha256(data).hexdigest()
@@ -277,11 +359,24 @@ async def get_file(
 
     data = file_path.read_bytes()
     mime_type = file_record.content_type or mimetypes.guess_type(file_record.filename)[0] or "application/octet-stream"
+    base_mime = _base_mime_type(mime_type)
+
+    headers = {
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if base_mime in SAFE_INLINE_IMAGE_TYPES:
+        pass
+    elif base_mime == "application/pdf":
+        headers["Content-Security-Policy"] = SANDBOX_CSP
+    else:
+        headers["Content-Disposition"] = _attachment_content_disposition(file_record.filename)
+        headers["Content-Security-Policy"] = SANDBOX_CSP
 
     return Response(
         content=data,
         media_type=mime_type,
-        headers={"Cache-Control": "private, max-age=86400"},
+        headers=headers,
     )
 
 
