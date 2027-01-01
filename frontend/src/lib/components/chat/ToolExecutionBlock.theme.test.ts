@@ -18,7 +18,7 @@ describe('ToolExecutionBlock theme colors', () => {
     expect(container.querySelector('pre[style*="color: var(--quip-error)"]')).toBeTruthy();
   });
 
-  it('uses the semantic success token for successful tool status', () => {
+  it('uses a quiet monochrome icon instead of bright green for completed tool status', () => {
     const { container } = render(ToolExecutionBlock, {
       execution: {
         id: 'tool-ok', name: 'sandbox_execute', status: 'completed', result: { exit_code: 0 },
@@ -26,6 +26,8 @@ describe('ToolExecutionBlock theme colors', () => {
       chatId: 'chat-1',
     });
 
-    expect(container.querySelector('svg[stroke="var(--quip-success)"]')).toBeTruthy();
+    expect(container.querySelector('.quip-activity-quiet')).not.toBeNull();
+    expect(container.querySelector('svg[stroke="var(--quip-success)"]')).toBeNull();
+    expect(container.querySelector('svg[stroke="currentColor"]')).toBeTruthy();
   });
 });

@@ -6,7 +6,8 @@ import { onDestroy, onMount } from 'svelte';
   import { D2 } from '$lib/motion';
 import { createTelegramLink, getTelegramStatus, getUserSettings, unlinkTelegram, updateUserSettings, fetchMe } from '$lib/api/auth';
   import { currentUser } from '$lib/stores/auth';
-  import { selectedModel, setDefaultModel } from '$lib/stores/chat';
+  import { setDefaultModel } from '$lib/stores/chat';
+  import { showSidebar } from '$lib/stores/ui';
   import { getModels } from '$lib/api/admin';
   import { theme, setTheme, type ThemeName } from '$lib/stores/theme';
 
@@ -102,7 +103,8 @@ import { createTelegramLink, getTelegramStatus, getUserSettings, unlinkTelegram,
   }
 </script>
 
-<div class="p-8 max-w-lg mx-auto space-y-6" in:fade={{ duration: D2 }}>
+<div class="flex-1 min-h-0 overflow-y-auto">
+  <div class="p-8 max-w-lg mx-auto space-y-6 {$showSidebar ? '' : 'pt-14'}" in:fade={{ duration: D2 }}>
   <h1 class="text-2xl font-bold">{$t('settings.title')}</h1>
 
   {#if loading}
@@ -130,11 +132,11 @@ import { createTelegramLink, getTelegramStatus, getUserSettings, unlinkTelegram,
       <div>
         <span class="text-sm font-medium">{$t('settings.theme') ?? 'Theme'}</span>
         <div class="flex gap-2 mt-2">
-          {#each ['dark', 'light'] as t}
+          {#each ['dark', 'light'] as mode}
             <button
-              class="btn btn-sm {$theme === t ? 'preset-filled' : 'preset-outlined'}"
-              onclick={() => setTheme(t as ThemeName)}
-            >{t === 'dark' ? 'Dark' : 'Light'}</button>
+              class="btn btn-sm {$theme === mode ? 'preset-filled' : 'preset-outlined'}"
+              onclick={() => setTheme(mode as ThemeName)}
+            >{mode === 'dark' ? 'Dark' : 'Light'}</button>
           {/each}
         </div>
       </div>
@@ -184,4 +186,5 @@ import { createTelegramLink, getTelegramStatus, getUserSettings, unlinkTelegram,
       </button>
     </div>
   {/if}
+  </div>
 </div>

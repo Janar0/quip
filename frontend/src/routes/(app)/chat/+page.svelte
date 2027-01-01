@@ -2,17 +2,15 @@
   import { t } from 'svelte-i18n';
   import { onDestroy, onMount } from 'svelte';
   import { toast } from 'svelte-sonner';
-  import { fade, fly } from 'svelte/transition';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { D2, D3, easeOut } from '$lib/motion';
   import { messages } from '$lib/stores/chat';
   import { enterNewChatView, streamChat, regenerateMessage, editMessage } from '$lib/api/chats';
   import type { UploadedFile } from '$lib/api/files';
-  import ModelSelector from '$lib/components/chat/ModelSelector.svelte';
   import ChatInput from '$lib/components/chat/ChatInput.svelte';
   import { selectedWorkspace, selectedWorkspaceId, selectWorkspace } from '$lib/stores/workspaces';
   import { activeDrawer, closeDrawer, openDrawer } from '$lib/stores/drawer';
+  import { showSidebar } from '$lib/stores/ui';
 
   // ChatPane (and its heavy deps: MessageList, MessageBubble, markdown, katex, hljs,
   // ArtifactPanel) is never needed on the home screen — load it asynchronously.
@@ -77,6 +75,23 @@
 
 <div class="relative flex flex-col h-full">
   {#if hasMessages}
+    <header
+      class="h-12 shrink-0 flex items-center justify-end border-b {$showSidebar ? 'px-4' : 'pl-14 pr-4'}"
+      style="background: var(--quip-bg); border-color: var(--quip-border)"
+    >
+      {#if workspaceId}
+        <button
+          type="button"
+          class="w-8 h-8 inline-flex items-center justify-center rounded-lg transition-colors quip-theme-hover active:scale-[0.95]"
+          style="color: var(--quip-text-dim)"
+          onclick={() => $activeDrawer === 'files' ? closeDrawer() : openDrawer('files')}
+          title={$t('workspace.files')}
+          aria-label={$t('workspace.files')}
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5h7l2 2h9v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z"/><path d="M3 7.5v-2A2.5 2.5 0 0 1 5.5 3H9l2 2h7.5A2.5 2.5 0 0 1 21 7.5v2"/></svg>
+        </button>
+      {/if}
+    </header>
     {#if ChatPane}
       {@const Pane = ChatPane}
       <Pane
@@ -87,61 +102,31 @@
         {workspaceId}
       />
     {/if}
-    <!-- Floating header (overlay so content scrolls beneath, scrim can blur it) -->
-    <div class="absolute left-0 right-0 top-0 z-10">
-      <div class="quip-header-scrim" aria-hidden="true"></div>
-      <header class="relative flex items-center pl-14 sm:pl-4 pr-4 py-3 justify-between">
-        <ModelSelector variant="pill" />
-        {#if workspaceId}
-          <button
-            class="p-2 rounded-lg transition-colors backdrop-blur-sm"
-            style="background: var(--quip-input-bg); border: 1px solid var(--quip-border); color: var(--quip-text-dim)"
-            onclick={() => $activeDrawer === 'files' ? closeDrawer() : openDrawer('files')}
-            title={$t('workspace.files')}
-          >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7.5h7l2 2h9v9.5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7.5Z"/><path d="M3 7.5v-2A2.5 2.5 0 0 1 5.5 3H9l2 2h7.5A2.5 2.5 0 0 1 21 7.5v2"/></svg>
-          </button>
-        {/if}
-      </header>
-    </div>
   {:else}
-    <!-- ═══ START SCREEN ═══ -->
-    <div class="quip-aurora flex-1 flex flex-col items-center justify-center relative px-6">
+    <div class="flex-1 flex flex-col items-center justify-center px-4">
       {#if mounted}
-        <div class="relative z-10 flex flex-col items-center w-full max-w-2xl">
-          <div class="relative inline-block mb-2" in:fly={{ y: 12, duration: D3, easing: easeOut }}>
-            <h1 class="quip-hero-word text-[52px] sm:text-[66px] md:text-[82px] select-none text-center m-0">
-              QUIP
-            </h1>
-            <span class="quip-beta absolute top-2 -right-1 translate-x-full">beta</span>
-          </div>
-          <p
-            in:fade={{ duration: D2, delay: 80 }}
-            class="text-center text-sm mb-5 px-4"
-            style="color: var(--quip-text-muted)"
-          >
-            {$t('home.greeting')}
-          </p>
-        </div>
-
-        <div
-          in:fly={{ y: 12, duration: D3, delay: 120, easing: easeOut }}
-          class="relative z-30 mb-4"
+        <h1
+          class="font-headline font-bold text-[28px] sm:text-[32px] tracking-tight text-center mb-6"
+          style="color: var(--quip-text)"
         >
-          <ModelSelector variant="picker" />
-        </div>
+          {$t('home.greeting')}
+        </h1>
 
         {#if $selectedWorkspace}
-          <a href={`/workspace/${$selectedWorkspace.id}`} class="quip-theme-hover relative z-20 mb-3 text-[11px] px-3 py-1.5 rounded-full" style="color: var(--quip-text-muted); border: 1px solid var(--quip-border)">
+          <a
+            href={`/workspace/${$selectedWorkspace.id}`}
+            class="quip-theme-hover mb-3 text-[11.5px] px-3 py-1 rounded-full transition-colors"
+            style="color: var(--quip-text-dim); border: 1px solid var(--quip-border)"
+          >
             {$t('workspace.label')}: {$selectedWorkspace.name}
           </a>
         {/if}
 
-        <div in:fly={{ y: 12, duration: D3, delay: 180, easing: easeOut }} class="relative z-10 w-full max-w-3xl">
+        <div class="w-full max-w-3xl">
           <ChatInput onSend={handleSend} chatId={chatId} {workspaceId} variant="start" />
         </div>
 
-        <p in:fade={{ duration: D2, delay: 260 }} class="relative z-10 text-[10px] mt-4 text-center" style="color: var(--quip-text-muted)">{$t('home.disclaimer')}</p>
+        <p class="text-[11px] mt-3.5 text-center" style="color: var(--quip-text-muted)">{$t('home.disclaimer')}</p>
       {/if}
     </div>
   {/if}

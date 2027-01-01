@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import { t } from 'svelte-i18n';
   import { tick } from 'svelte';
+  import { showSidebar } from '$lib/stores/ui';
 
   let { children } = $props();
 
@@ -34,8 +35,8 @@
 <div class="flex h-full md:flex-row flex-col">
   <!-- Desktop sidebar -->
   <nav
-    class="hidden md:flex w-52 border-r flex-col p-3 gap-1 shrink-0 overflow-y-auto"
-    style="border-color: var(--quip-glass-border)"
+    class="hidden md:flex w-52 border-r flex-col gap-1 shrink-0 overflow-y-auto {$showSidebar ? 'p-3' : 'pt-14 px-3 pb-3'}"
+    style="border-color: var(--quip-border)"
   >
     <h2 class="text-xs font-bold uppercase tracking-wider opacity-40 px-3 py-2">{$t('nav.admin')}</h2>
     {#each tabs as tab}
@@ -53,7 +54,7 @@
   <!-- Mobile top bar + scrollable tab strip -->
   <div
     class="md:hidden sticky top-0 z-10 border-b shrink-0"
-    style="border-color: var(--quip-glass-border); background: var(--quip-sidebar-bg, var(--quip-bg)); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);"
+    style="border-color: var(--quip-border); background: var(--quip-sidebar-bg);"
   >
     <div class="h-12 flex items-center pl-14 pr-3">
       <h2 class="text-sm font-bold tracking-tight" style="color: var(--quip-text)">{$t('nav.admin')}</h2>

@@ -100,9 +100,6 @@
   let toolLabel = $derived(formatToolLabel(execution.name, parsedArgs, $t));
   let exitCode = $derived(r?.exit_code as number | undefined);
   let errorText = $derived(typeof r?.error === 'string' ? r.error : '');
-  let statusColor = $derived(
-    isRunning ? 'var(--quip-text-muted)' : isError ? 'var(--quip-error)' : isSuccess ? 'var(--quip-success)' : 'var(--quip-text-muted)'
-  );
 
   function fileHref(path: string): string {
     return getFileUrl(chatId, path);
@@ -119,13 +116,13 @@
 {#snippet statusIcon()}
   <span class="flex-shrink-0 w-3.5 h-3.5 flex items-center justify-center">
     {#if isRunning}
-      <span class="spinner-ring" style="width: 10px; height: 10px; border-width: 1.5px; border-top-color: {statusColor}"></span>
+      <span class="spinner-ring" style="width: 10px; height: 10px; border-width: 1.5px; border-top-color: var(--quip-text-muted)"></span>
     {:else if isError}
-      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
     {:else if isSuccess}
-      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+      <svg class="w-3.5 h-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
     {:else}
-      <span class="block w-1.5 h-1.5 rounded-full" style="background: {statusColor}"></span>
+      <span class="block w-1.5 h-1.5 rounded-full opacity-60" style="background: var(--quip-text-muted)"></span>
     {/if}
   </span>
 {/snippet}
@@ -139,7 +136,7 @@
 
   {#if r?.stdout}
     <div class="mt-1.5 px-3 py-2 rounded-lg" style="background: var(--quip-code-bg); border: 1px solid var(--quip-border)">
-      <span class="text-[9px] font-mono uppercase tracking-widest" style="color: var(--quip-success)">stdout</span>
+      <span class="text-[9px] font-mono uppercase tracking-widest" style="color: var(--quip-text-muted)">stdout</span>
       <pre class="mt-1 text-[11px] whitespace-pre-wrap font-mono leading-relaxed" style="color: var(--quip-text-dim)">{r.stdout as string}</pre>
     </div>
   {/if}
@@ -172,25 +169,25 @@
   {/if}
 {/snippet}
 
-<div class="{embedded ? 'group/tool' : 'quip-activity-card group/tool'}">
+<div class="{embedded ? 'group/tool' : 'quip-activity-quiet group/tool'}">
   {#if hasDetails}
     <button
       type="button"
-      class="{embedded ? 'flex items-center gap-2 w-full py-1 px-1.5 rounded-md transition-colors text-left cursor-pointer hover:bg-elevated/40 text-xs' : 'quip-activity-header cursor-pointer'}"
+      class="{embedded ? 'flex items-center gap-2 w-full py-1 px-1.5 rounded-md transition-colors text-left cursor-pointer quip-theme-hover text-xs text-muted' : 'quip-activity-quiet-trigger'}"
       aria-expanded={expanded}
       onclick={() => (expanded = !expanded)}
     >
       {@render statusIcon()}
-      <span class="flex-1 min-w-0 truncate {embedded ? 'text-[11.5px] text-muted' : 'text-[12px] text-foreground/90 font-medium'}">{toolLabel}</span>
+      <span class="min-w-0 truncate {embedded ? 'flex-1 text-[11.5px]' : 'text-[12.5px]'}">{toolLabel}</span>
       {#if !isRunning && exitCode !== undefined && exitCode !== 0}
         <span class="text-[9px] font-mono px-1.5 py-0.5 rounded-full flex-shrink-0" style="background: var(--quip-error-bg); color: var(--quip-error)">exit {exitCode}</span>
       {/if}
       <svg
-        class="w-3 h-3 flex-shrink-0 opacity-45"
+        class="w-[13px] h-[13px] flex-shrink-0 opacity-60"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        stroke-width="2.5"
+        stroke-width="1.75"
         stroke-linecap="round"
         stroke-linejoin="round"
         style="transition: transform var(--quip-d-2) var(--quip-ease-out); transform: rotate({expanded ? 90 : 0}deg)"
@@ -204,15 +201,15 @@
       use:untilFound={{ open: expanded, onReveal: () => (expanded = true) }}
     >
       <div class="quip-disclosure-inner">
-        <div class="{embedded ? 'pt-1 pb-1.5 pl-5' : 'quip-activity-body'}">
+        <div class="{embedded ? 'pt-1 pb-1.5 pl-5' : 'quip-activity-quiet-body pb-1'}">
           {@render detailsBody()}
         </div>
       </div>
     </div>
   {:else}
-    <div class="{embedded ? 'flex items-center gap-2 w-full py-1 px-1.5 text-left text-xs' : 'quip-activity-header'}">
+    <div class="{embedded ? 'flex items-center gap-2 w-full py-1 px-1.5 text-left text-xs text-muted' : 'inline-flex items-center gap-1.5 max-w-full py-1 text-[12.5px] text-muted'}">
       {@render statusIcon()}
-      <span class="flex-1 min-w-0 truncate {embedded ? 'text-[11.5px] text-muted' : 'text-[12px] text-foreground/90 font-medium'}">{toolLabel}</span>
+      <span class="min-w-0 truncate {embedded ? 'flex-1 text-[11.5px]' : 'text-[12.5px]'}">{toolLabel}</span>
       {#if !isRunning && exitCode !== undefined && exitCode !== 0}
         <span class="text-[9px] font-mono px-1.5 py-0.5 rounded-full flex-shrink-0" style="background: var(--quip-error-bg); color: var(--quip-error)">exit {exitCode}</span>
       {/if}

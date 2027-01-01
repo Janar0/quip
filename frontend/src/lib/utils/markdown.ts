@@ -101,7 +101,7 @@ renderer.image = function ({ href, title, text }: { href: string; title?: string
 // Code blocks with syntax highlighting + copy button
 renderer.code = function ({ text, lang }: { text: string; lang?: string }) {
   const escaped = escapeHtml(lang ?? '');
-  const copyBtn = `<button class="copy-btn" type="button" data-copy-code aria-label="Copy code">copy</button>`;
+  const copyBtn = `<button class="copy-btn" type="button" data-copy-code aria-label="Copy code">Copy</button>`;
   if (_hljs) {
     const language = lang && _hljs.getLanguage(lang) ? lang : 'plaintext';
     const highlighted = _hljs.highlight(text, { language }).value;

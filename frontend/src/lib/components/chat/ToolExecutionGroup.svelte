@@ -34,10 +34,10 @@
 {#if executions.length === 1}
   <ToolExecutionBlock execution={executions[0]} {chatId} />
 {:else if executions.length > 1}
-  <div class="quip-activity-card">
+  <div class="quip-activity-quiet">
     <button
       type="button"
-      class="quip-activity-header cursor-pointer"
+      class="quip-activity-quiet-trigger"
       aria-expanded={expanded}
       onclick={() => (manualExpanded = !expanded)}
     >
@@ -45,24 +45,25 @@
         {#if isRunning}
           <span class="spinner-ring" style="width: 10px; height: 10px; border-width: 1.5px"></span>
         {:else if isError}
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         {:else if isSuccess}
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+          <svg class="w-3.5 h-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
         {:else}
-          <span class="block w-1.5 h-1.5 rounded-full" style="background: var(--quip-text-muted)"></span>
+          <span class="block w-1.5 h-1.5 rounded-full opacity-60" style="background: var(--quip-text-muted)"></span>
         {/if}
       </span>
 
-      <span class="flex-1 min-w-0 truncate text-[12px] text-foreground/90 font-medium">{summaryLabel}</span>
+      <span class="min-w-0 truncate text-[12.5px]">{summaryLabel}</span>
 
-      <span class="quip-activity-badge">{$t('tools.steps', { values: { count: executions.length } })}</span>
+      <span class="text-subtle shrink-0" aria-hidden="true">·</span>
+      <span class="text-[11.5px] text-subtle shrink-0">{$t('tools.steps', { values: { count: executions.length } })}</span>
 
       <svg
-        class="w-3 h-3 flex-shrink-0 opacity-45"
+        class="w-[13px] h-[13px] flex-shrink-0 opacity-60"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        stroke-width="2.5"
+        stroke-width="1.75"
         stroke-linecap="round"
         stroke-linejoin="round"
         style="transition: transform var(--quip-d-2) var(--quip-ease-out); transform: rotate({expanded ? 90 : 0}deg)"
@@ -76,12 +77,10 @@
       use:untilFound={{ open: expanded, onReveal: () => (manualExpanded = true) }}
     >
       <div class="quip-disclosure-inner">
-        <div class="quip-activity-body">
-          <div class="quip-activity-timeline space-y-0.5">
-            {#each executions as execution (execution.id)}
-              <ToolExecutionBlock {execution} {chatId} embedded={true} />
-            {/each}
-          </div>
+        <div class="quip-activity-quiet-body space-y-0.5">
+          {#each executions as execution (execution.id)}
+            <ToolExecutionBlock {execution} {chatId} embedded={true} />
+          {/each}
         </div>
       </div>
     </div>

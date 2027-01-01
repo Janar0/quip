@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { waitFor } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import { activeChat, chatList, isLoading, isStreaming, messages, searchEnabled, selectedModel } from '$lib/stores/chat';
+import { modelList, modelsLoaded } from '$lib/stores/models';
 
 vi.mock('$app/state', () => ({
   page: { params: { id: 'chat-42' }, url: new URL('http://localhost/chat/chat-42') },
@@ -27,6 +28,14 @@ describe('existing chat route auto mode', () => {
     chatList.set([]);
     searchEnabled.set(true);
     selectedModel.set('test/model');
+    modelList.set([{
+      id: 'test/model',
+      name: 'Test Model',
+      provider: 'test',
+      context_length: 128000,
+      pricing: { prompt: '0', completion: '0' },
+    }]);
+    modelsLoaded.set(true);
     isLoading.set(false);
     isStreaming.set(false);
   });
@@ -37,6 +46,8 @@ describe('existing chat route auto mode', () => {
     messages.set([]);
     chatList.set([]);
     searchEnabled.set(false);
+    modelList.set([]);
+    modelsLoaded.set(false);
     isLoading.set(false);
     isStreaming.set(false);
     vi.unstubAllGlobals();
@@ -98,8 +109,15 @@ describe('existing chat route auto mode', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(ChatRoute);
+    const { container } = render(ChatRoute);
     expect(screen.queryByRole('button', { name: 'chat.mode_search' })).toBeNull();
+    expect(container.querySelector('.quip-header-scrim')).toBeNull();
+    const header = container.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(header?.querySelector('.quip-model-trigger, .quip-model-pill, .quip-model-picker')).toBeNull();
+    const triggers = container.querySelectorAll('.quip-model-trigger');
+    expect(triggers).toHaveLength(1);
+    expect(container.querySelector('.quip-composer-shell')?.contains(triggers[0])).toBe(true);
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Find current sources' } });
     await fireEvent.click(screen.getByRole('button', { name: 'chat.sendMessage' }));
 

@@ -1,11 +1,9 @@
 <script lang="ts">
-  import { messages, hasMoreMessages, isStreaming, branchSelections, activeChat, persistBranchSelections } from '$lib/stores/chat';
+  import { messages, hasMoreMessages, branchSelections, activeChat, persistBranchSelections } from '$lib/stores/chat';
   import { loadEarlierMessages } from '$lib/api/chats';
   import { t } from 'svelte-i18n';
-  import { buildThread, type ThreadMessage } from '$lib/utils/thread';
+  import { buildThread } from '$lib/utils/thread';
   import MessageBubble from './MessageBubble.svelte';
-  import { fly } from 'svelte/transition';
-  import { D2 } from '$lib/motion';
   import { tick, untrack, onMount } from 'svelte';
   import { hasSelectionWithin } from '$lib/actions/selectable-html';
 
@@ -120,8 +118,8 @@
   });
 </script>
 
-<div bind:this={container} class="quip-message-scroller flex-1 min-h-0 overflow-y-auto pt-20 pb-6 relative" tabindex="-1">
-  <div class="max-w-4xl mx-auto w-full space-y-8">
+<div bind:this={container} class="quip-message-scroller flex-1 min-h-0 overflow-y-auto pt-6 pb-4 relative" tabindex="-1">
+  <div class="max-w-3xl mx-auto w-full space-y-8">
     {#if $hasMoreMessages && $activeChat?.id}
       <div class="flex justify-center">
         <button
@@ -137,10 +135,7 @@
     {#each visibleThread as message, i (message.id)}
       <!--suppress svelte-garden/derived-var-used-in-key: branchDepth is stable per message id -->
       {@const depthHue = message.branchDepth > 0 ? [30, 345, 260, 150][(message.branchDepth - 1) % 4] : 0}
-      <div
-        class={i < visibleThread.length - 6 ? 'quip-message-deferred' : undefined}
-        in:fly={{ y: 10, duration: D2, delay: Math.min(i, 4) * 40 }}
-      >
+      <div class={i < visibleThread.length - 6 ? 'quip-message-deferred' : undefined}>
         <div
           class="{message.branchDepth > 0 ? 'border-l-2' : ''}"
           style={message.branchDepth > 0

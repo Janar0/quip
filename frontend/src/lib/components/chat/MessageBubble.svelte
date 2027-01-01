@@ -18,8 +18,6 @@
   import { getGeneratedImageUrl, getGeneratedAudioUrl } from '$lib/api/files';
   import { t } from 'svelte-i18n';
   import { toast } from 'svelte-sonner';
-  import { fly } from 'svelte/transition';
-  import { D2, easeOut, prm } from '$lib/motion';
   import InlineArtifact from '$lib/components/artifacts/InlineArtifact.svelte';
   import ToolExecutionBlock from '$lib/components/chat/ToolExecutionBlock.svelte';
   import ToolExecutionGroup from '$lib/components/chat/ToolExecutionGroup.svelte';
@@ -346,18 +344,17 @@
     }
   }
 
-  let shouldAnimate = $derived(message.id !== 'streaming' && message.id !== 'temp-user');
-  let entryParams = $derived(
-    shouldAnimate
-      ? { y: 8, duration: prm(D2), easing: easeOut }
-      : { duration: 0 },
-  );
+  function shortModelLabel(model?: string): string {
+    if (!model) return '';
+    const slash = model.indexOf('/');
+    return slash >= 0 ? model.slice(slash + 1) : model;
+  }
 </script>
 
 <!-- AI messages: full-width editorial layout. User messages: right-aligned pill. -->
 {#if isUser}
   <!-- ═══ USER MESSAGE ═══ -->
-  <div class="group flex justify-end px-4" in:fly={entryParams}>
+  <div class="group flex justify-end px-4">
     <div class="min-w-0 max-w-[90%] sm:max-w-[75%]">
       <div class="quip-user-bubble px-[14px] py-[11px]">
         {#if hasAttachments}
@@ -374,7 +371,7 @@
             {$t('chat.editBranchHint')}
           </p>
           <div class="flex gap-2 mt-1.5">
-            <button class="px-3 py-1.5 text-sm rounded-lg bg-action text-on-action hover:bg-white transition-colors" onclick={submitEdit}>{$t('common.save')}</button>
+            <button class="px-3 py-1.5 text-sm rounded-lg bg-action text-on-action hover:opacity-90 transition-opacity" onclick={submitEdit}>{$t('common.save')}</button>
             <button class="px-3 py-1.5 text-sm rounded-lg border border-outline text-muted hover:text-foreground transition-colors" onclick={cancelEdit}>{$t('common.cancel')}</button>
           </div>
         {:else}
@@ -403,21 +400,8 @@
   </div>
 {:else}
   <!-- ═══ ASSISTANT MESSAGE ═══ -->
-  <div class="group px-4" in:fly={entryParams}>
+  <div class="group px-4">
     <div class="min-w-0 max-w-full">
-      <!-- Role label: icon + QUIP + model -->
-      <div class="flex items-center gap-1.5 mb-2">
-        <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" fill="currentColor" opacity="0.3" stroke="none"/>
-          <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"/>
-        </svg>
-        <span class="text-[10px] font-bold text-muted uppercase tracking-widest">QUIP</span>
-        {#if message.model}
-          <span class="text-[10px] text-subtle">&middot;</span>
-          <span class="text-[10px] text-subtle">{message.model}</span>
-        {/if}
-      </div>
-
       {#if message.error}
         <div role="alert" class="my-3 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm break-words" style="color: var(--quip-text)">{message.error}</div>
       {/if}
@@ -464,10 +448,10 @@
             <MusicPlayer src={getGeneratedAudioUrl(res.url as string)} label={res.prompt as string ?? ''} />
           </div>
         {:else if exec.status === 'running'}
-          <div class="quip-activity-card my-2">
-            <div class="quip-activity-header">
+          <div class="quip-activity-quiet my-2">
+            <div class="inline-flex items-center gap-2 py-1 text-[12.5px] text-muted">
               <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
-              <span class="text-[12px] text-muted">{$t('tools.generatingMusic')}</span>
+              <span>{$t('tools.generatingMusic')}</span>
             </div>
           </div>
         {:else if exec.status === 'error' || res?.error}
@@ -490,10 +474,10 @@
             {/each}
           </div>
         {:else if exec.status === 'running'}
-          <div class="quip-activity-card my-2">
-            <div class="quip-activity-header">
+          <div class="quip-activity-quiet my-2">
+            <div class="inline-flex items-center gap-2 py-1 text-[12.5px] text-muted">
               <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
-              <span class="text-[12px] text-muted">{$t('tools.generatingImage')}</span>
+              <span>{$t('tools.generatingImage')}</span>
             </div>
           </div>
         {:else if exec.status === 'error' || res?.error}
@@ -510,10 +494,10 @@
             <WidgetCard templateName={res.template as string ?? ''} data={res.data as Record<string, unknown> ?? {}} />
           </div>
         {:else if exec.status === 'running'}
-          <div class="quip-activity-card my-2">
-            <div class="quip-activity-header">
+          <div class="quip-activity-quiet my-2">
+            <div class="inline-flex items-center gap-2 py-1 text-[12.5px] text-muted">
               <span class="spinner-ring flex-shrink-0" style="width: 10px; height: 10px; border-width: 1.5px"></span>
-              <span class="text-[12px] text-muted">{$t('tools.loadingWidget')}</span>
+              <span>{$t('tools.loadingWidget')}</span>
             </div>
           </div>
         {:else}
@@ -531,7 +515,7 @@
         <!-- ═══ INLINE CONTENT BLOCKS — tools/results appear in stream order ═══ -->
         {#each groupedBlocks as item, idx (item.kind === 'text' ? `text-${item.index}` : item.kind === 'special' ? `tool-${item.executionId}` : `group-${item.executions[0].id}-${idx}`)}
           {#if item.kind === 'text'}
-            <div class="prose prose-invert prose-sm max-w-none break-words" use:selectableHtml={renderedTextBlocks[item.index]}></div>
+            <div class="prose prose-sm max-w-none break-words" use:selectableHtml={renderedTextBlocks[item.index]}></div>
           {:else if item.kind === 'tool_group'}
             <div class="my-2">
               <ToolExecutionGroup executions={item.executions} chatId={message.chat_id} />
@@ -563,7 +547,7 @@
             <ToolExecutionGroup executions={regularExecs} chatId={message.chat_id} />
           </div>
         {/if}
-        <div class="prose prose-invert prose-sm max-w-none break-words" use:selectableHtml={rendered}></div>
+        <div class="prose prose-sm max-w-none break-words" use:selectableHtml={rendered}></div>
         {#if createdFiles.length}
           <div class="flex flex-col gap-1 mt-2">
             {#each createdFiles as file (file)}
@@ -598,17 +582,17 @@
         <SourcesList sources={visibleSources} />
       {/if}
 
-      <!-- Action bar: buttons left, cost right, same row, aligned -->
+      <!-- Action bar: buttons left, quiet model & hover-revealed cost right -->
       {#if (hasContent && !$isStreaming && message.id !== 'streaming' && message.id !== 'temp-user') || totalCost > 0}
-        <div class="flex items-center justify-between mt-1.5 min-h-[28px]">
+        <div class="flex items-center justify-between gap-2 mt-1.5 min-h-[28px]">
           <div class="flex items-center gap-1">
             {#if hasContent && !$isStreaming && message.id !== 'streaming' && message.id !== 'temp-user'}
               <button class="p-1 rounded hover:bg-elevated transition-all active:scale-[0.88]" onclick={copyContent} title={$t('chat.copy')} aria-label={$t('chat.copy')}>
-                <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+                <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
               </button>
               {#if onRegenerate && !message.id.startsWith('local-')}
                 <button class="p-1 rounded hover:bg-elevated transition-all active:scale-[0.88]" onclick={() => onRegenerate(message.id)} title={$t('chat.regenerate')} aria-label={$t('chat.regenerate')}>
-                  <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+                  <svg class="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
                 </button>
               {/if}
               {#if timestamp}
@@ -616,19 +600,26 @@
               {/if}
             {/if}
           </div>
-          {#if totalCost > 0}
-            <div class="text-xs text-subtle flex items-center gap-2">
-              {#if toolsCost > 0 && message.cost}
-                <span class="opacity-0 group-hover:opacity-100 transition-opacity" title="LLM">${Number(message.cost).toFixed(4)}</span>
-                {#if imageGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
-                  <span class="opacity-0 group-hover:opacity-100 transition-opacity" title="Image generation">+${imageGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} img</span>
-                {/if}
-                {#if musicGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
-                  <span class="opacity-0 group-hover:opacity-100 transition-opacity" title="Music generation">+${musicGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} ♪</span>
-                {/if}
-                <span class="opacity-0 group-hover:opacity-40 transition-opacity">=</span>
+          {#if totalCost > 0 || message.model}
+            <div class="flex items-center gap-2 min-w-0">
+              {#if totalCost > 0}
+                <div class="text-xs text-subtle flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  {#if toolsCost > 0 && message.cost}
+                    <span title="LLM">${Number(message.cost).toFixed(4)}</span>
+                    {#if imageGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
+                      <span title="Image generation">+${imageGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} img</span>
+                    {/if}
+                    {#if musicGenExecs.some((e) => (e.result as Record<string,unknown> | undefined)?.cost)}
+                      <span title="Music generation">+${musicGenExecs.reduce((s,e) => s + Number((e.result as Record<string,unknown>|undefined)?.cost ?? 0), 0).toFixed(4)} ♪</span>
+                    {/if}
+                    <span class="opacity-60">=</span>
+                  {/if}
+                  <span class="tabular-nums">${totalCost.toFixed(4)}</span>
+                </div>
               {/if}
-              <span>${totalCost.toFixed(4)}</span>
+              {#if message.model}
+                <span class="text-[11px] text-subtle truncate max-w-[180px]" title={message.model}>{shortModelLabel(message.model)}</span>
+              {/if}
             </div>
           {/if}
         </div>

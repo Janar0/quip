@@ -39,16 +39,28 @@ describe('ChatPane drawer', () => {
     messages.set([]);
   });
 
-  it('lays the artifact panel over chat and closes from its control', async () => {
-    render(ChatPane, { chatId: 'chat-1', workspaceId: 'workspace-1', onSend: () => {} });
+  it('uses container-query drawer classes without composer scrim and closes from its control', async () => {
+    const { container } = render(ChatPane, { chatId: 'chat-1', workspaceId: 'workspace-1', onSend: () => {} });
+
+    expect(container.querySelector('.quip-chat-pane')).not.toBeNull();
+    expect(container.querySelector('.quip-composer-scrim')).toBeNull();
 
     const drawer = screen.getByRole('complementary', { name: 'artifacts.panelLabel' });
-    expect(drawer.className).toContain('absolute');
-    expect(drawer.className).toContain('w-full');
+    expect(drawer.classList.contains('quip-chat-drawer')).toBe(true);
+    expect(drawer.classList.contains('quip-chat-drawer--artifacts')).toBe(true);
     expect(screen.getByRole('button', { name: 'artifacts.close' })).toBeTruthy();
 
     await fireEvent.click(screen.getByRole('button', { name: 'artifacts.close' }));
     expect(get(activeDrawer)).toBeNull();
+  });
+
+  it('applies split-pane files drawer class when files drawer is open', () => {
+    activeDrawer.set('files');
+    render(ChatPane, { chatId: 'chat-1', workspaceId: 'workspace-1', onSend: () => {} });
+
+    const drawer = screen.getByRole('complementary', { name: 'workspace.files' });
+    expect(drawer.classList.contains('quip-chat-drawer')).toBe(true);
+    expect(drawer.classList.contains('quip-chat-drawer--files')).toBe(true);
   });
 
   it('closes an open artifact panel with Escape', async () => {

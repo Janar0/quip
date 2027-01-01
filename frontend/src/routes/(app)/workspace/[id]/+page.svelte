@@ -9,6 +9,7 @@
   } from '$lib/api/workspaces';
   import { getFileUrl } from '$lib/api/files';
   import { loadWorkspaces, selectWorkspace } from '$lib/stores/workspaces';
+  import { showSidebar } from '$lib/stores/ui';
 
   let workspaceId = $derived(page.params.id ?? '');
   let overview = $state<WorkspaceOverview | null>(null);
@@ -70,7 +71,7 @@
 {:else if overview}
   <div class="flex-1 overflow-y-auto">
     <div class="max-w-6xl mx-auto px-5 sm:px-8 py-8 sm:py-12 space-y-8">
-      <header class="flex flex-col sm:flex-row sm:items-start gap-5 justify-between">
+      <header class="flex flex-col sm:flex-row sm:items-start gap-5 justify-between {$showSidebar ? '' : 'pl-14 sm:pl-14'}">
         <div class="min-w-0">
           <div class="flex items-center gap-2 mb-2">
             <span class="text-[10px] uppercase tracking-[0.2em]" style="color: var(--quip-text-muted)">{$t('workspace.label')}</span>
@@ -133,7 +134,7 @@
           </div>
           <div class="grid sm:grid-cols-2 gap-2.5">
             {#each overview.chats as chat (chat.id)}
-              <a href={`/chat/${chat.id}`} class="group rounded-xl p-4 transition-colors hover:bg-white/[.04]" style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border)">
+              <a href={`/chat/${chat.id}`} class="group rounded-xl p-4 transition-colors quip-theme-hover" style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border)">
                 <div class="font-medium text-sm truncate" style="color: var(--quip-text)">{chat.title}</div>
                 <div class="mt-2 flex items-center justify-between gap-2 text-[11px]" style="color: var(--quip-text-muted)">
                   <span class="truncate">{chat.model ?? $t('workspace.defaultModel')}</span>
@@ -153,7 +154,7 @@
           </div>
           <div class="rounded-xl overflow-hidden" style="background: var(--quip-bg-elevated); border: 1px solid var(--quip-border)">
             {#each overview.files as file, index (file.id)}
-              <a href={getFileUrl(file.id)} target="_blank" class="flex items-center gap-3 px-3.5 py-3 hover:bg-white/[.04]" style:border-top={index ? '1px solid var(--quip-border)' : 'none'}>
+              <a href={getFileUrl(file.id)} target="_blank" class="flex items-center gap-3 px-3.5 py-3 transition-colors quip-theme-hover" style:border-top={index ? '1px solid var(--quip-border)' : 'none'}>
                 <span class="w-8 h-8 rounded-lg flex items-center justify-center text-xs uppercase" style="background: var(--quip-hover); color: var(--quip-text-muted)">{file.filename.split('.').pop()?.slice(0, 3) ?? 'file'}</span>
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm truncate" style="color: var(--quip-text-dim)">{file.filename}</span>

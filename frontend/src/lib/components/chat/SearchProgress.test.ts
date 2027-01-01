@@ -35,6 +35,6 @@ describe('SearchProgress source links', () => {
 
     expect(screen.getByRole('link', { name: /Retrieved source/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Unsafe source/ })).toBeNull();
-    expect(screen.getByText('search.searched — 1 search.results')).toBeTruthy();
+    expect(screen.getByText('search.searched · 1 search.results')).toBeTruthy();
   });
 });

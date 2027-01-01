@@ -9,7 +9,7 @@
 
   const shortcuts = [
     { keys: ['/'], label: 'shortcuts.focusInput' },
-    { keys: ['Ctrl', 'Shift', 'N'], label: 'shortcuts.newChat' },
+    { keys: ['Alt', 'N'], label: 'shortcuts.newChat' },
     { keys: ['?'], label: 'shortcuts.showShortcuts' },
     { keys: ['Esc'], label: 'shortcuts.closeSidebar' },
     { keys: ['Enter'], label: 'shortcuts.sendMessage' },

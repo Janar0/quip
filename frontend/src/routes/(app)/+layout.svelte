@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, onNavigate } from '$app/navigation';
+  import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { isAuthenticated, currentUser, authLoading } from '$lib/stores/auth';
@@ -18,7 +18,7 @@
   import ThemeSwitcher from '$lib/components/common/ThemeSwitcher.svelte';
   import { fade, fly } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import { D1, D2, D3, easeOut } from '$lib/motion';
+  import { D2, D3, easeOut } from '$lib/motion';
   import WorkspaceSwitcher from '$lib/components/workspaces/WorkspaceSwitcher.svelte';
   import { loadWorkspaces, selectedWorkspaceId } from '$lib/stores/workspaces';
   import { rakazoEntry, rakazoUrl } from '$lib/api/rakazo';
@@ -189,18 +189,6 @@
     };
   });
 
-  // Page transitions using View Transitions API when available
-  onNavigate((navigation) => {
-    if (document.startViewTransition) {
-      return new Promise((resolve) => {
-        document.startViewTransition(async () => {
-          resolve();
-          await navigation.complete;
-        });
-      });
-    }
-  });
-
   async function handleLogout() {
     await logout();
     goto('/auth/login');
@@ -215,7 +203,7 @@
       e.preventDefault();
       document.getElementById('chat-input')?.focus();
     }
-    if (e.key === 'N' && e.ctrlKey && e.shiftKey) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN') {
       e.preventDefault();
       enterNewChatView();
       goto('/chat');
@@ -247,7 +235,8 @@
     <!-- Mobile backdrop -->
     {#if isMobile && $showSidebar}
       <button
-        class="fixed inset-0 bg-black/50 z-20 backdrop-blur-sm"
+        class="fixed inset-0 z-20"
+        style="background: var(--quip-modal-scrim)"
         transition:fade={{ duration: D2 }}
         onclick={() => showSidebar.set(false)}
         aria-label="Close sidebar"
@@ -258,21 +247,21 @@
     {#if $showSidebar}
       <aside
         class="{isMobile ? 'fixed inset-y-0 left-0 z-30' : ''} w-64 border-r flex flex-col overflow-hidden shrink-0"
-        style="background: var(--quip-sidebar-bg, var(--quip-bg)); border-color: var(--quip-glass-border); backdrop-filter: blur(28px) saturate(1.4); -webkit-backdrop-filter: blur(28px) saturate(1.4);"
+        style="background: var(--quip-sidebar-bg); border-color: var(--quip-border);"
         transition:fly={{ x: -260, duration: D3, easing: easeOut }}
       >
         <!-- Header: Logo + Collapse -->
-        <div class="h-14 flex items-center justify-between px-4 shrink-0">
+        <div class="h-12 flex items-center justify-between px-4 shrink-0">
           <span class="flex items-center gap-2.5">
             <span class="quip-brand-mark">Q</span>
             <span class="font-headline text-[15px] font-extrabold tracking-tight" style="color: var(--quip-text)">QUIP</span>
           </span>
           <button
-            class="p-1.5 text-muted hover:text-foreground hover:bg-elevated/50 rounded-lg transition-colors"
+            class="p-1.5 text-muted hover:text-foreground quip-theme-hover rounded-lg transition-colors"
             onclick={toggleSidebar}
             aria-label="Collapse sidebar"
           >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 19l-7-7 7-7M18 19l-7-7 7-7"/></svg>
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
           </button>
         </div>
 
@@ -282,15 +271,15 @@
         <div class="px-3 pt-2 pb-2 shrink-0">
           <a
             href={$selectedWorkspaceId ? `/chat?workspace=${$selectedWorkspaceId}` : '/chat'}
-            class="flex items-center justify-between w-full px-3 py-2.5 rounded-[11px] transition-all active:scale-[0.98] group text-[13.5px] font-medium hover:bg-white/[.06]"
-            style="background: rgba(255,255,255,.03); border: 1px solid var(--quip-border-strong); color: var(--quip-text); backdrop-filter: blur(6px);"
+            class="flex items-center justify-between w-full px-3 py-2 rounded-[11px] transition-colors active:scale-[0.98] group text-[13.5px] font-medium hover:bg-elevated"
+            style="background: var(--quip-bg-raised); border: 1px solid var(--quip-border); color: var(--quip-text);"
             onclick={() => { clearSearch(); enterNewChatView(); }}
           >
             <span class="flex items-center gap-2.5">
-              <svg class="w-4 h-4 text-muted group-hover:text-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+              <svg class="w-4 h-4 text-muted group-hover:text-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               {$t('nav.newChat')}
             </span>
-            <span class="text-[10px] text-subtle font-mono">Ctrl+Shift+N</span>
+            <span class="text-[10px] text-subtle font-mono">Alt+N</span>
           </a>
         </div>
 
@@ -361,7 +350,7 @@
           {:else}
             {#snippet chatItem(chat: ChatInfo)}
               {#if renamingChatId === chat.id}
-                <div class="px-1" in:fade={{ duration: D1 }}>
+                <div class="px-1">
                   <!-- svelte-ignore a11y_autofocus -->
                   <input
                     class="w-full bg-panel border border-outline rounded-lg px-3 py-1.5 text-sm text-foreground focus:outline-none focus:border-outline"
@@ -377,7 +366,6 @@
                   href="/chat/{chat.id}"
                   aria-current={isActive ? 'page' : undefined}
                   class="group relative flex items-center px-3 py-2 rounded-lg text-sm transition-colors {isActive ? 'bg-elevated text-foreground font-medium' : 'text-muted hover:bg-panel hover:text-foreground'}"
-                  in:fade={{ duration: D1 }}
                   ondblclick={(e) => { e.preventDefault(); startRename(chat.id, chat.title); }}
                 >
                   <span class="truncate w-full group-hover:pr-[72px] transition-all flex items-center gap-1.5" style="transition-duration: var(--quip-d-1)">
@@ -389,7 +377,7 @@
                     {/if}
                     <span class="truncate">{chat.title}</span>
                   </span>
-                  <span class="absolute right-0 inset-y-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity px-1 rounded-r-lg" style="background: linear-gradient(to right, transparent, var(--quip-sidebar-bg, #0f172a) 20%)">
+                  <span class="absolute right-0 inset-y-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity px-1 rounded-r-lg" style="background: linear-gradient(to right, transparent, {isActive ? 'var(--quip-bg-elevated)' : 'var(--quip-sidebar-bg)'} 20%)">
                     <button
                       class="p-1 rounded hover:bg-elevated text-muted hover:text-foreground"
                       onclick={(e: MouseEvent) => { e.stopPropagation(); e.preventDefault(); togglePinChat(chat); }}
@@ -486,12 +474,12 @@
       <!-- Hamburger button when sidebar is hidden -->
       {#if !$showSidebar}
         <button
-          class="fixed top-3 left-3 z-20 p-2 rounded-lg transition-colors backdrop-blur-sm"
-          style="background: var(--quip-input-bg); border: 1px solid var(--quip-border); color: var(--quip-text-dim)"
+          class="fixed top-2.5 left-3 z-20 p-2 rounded-lg transition-colors quip-theme-hover"
+          style="background: var(--quip-bg-raised); border: 1px solid var(--quip-border); color: var(--quip-text-dim)"
           onclick={toggleSidebar}
           aria-label="Open sidebar"
         >
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/></svg>
         </button>
       {/if}
       {#if rakazoOpened && $rakazoUrl && $currentUser}
@@ -499,6 +487,7 @@
           src={rakazoEntry($rakazoUrl, $currentUser.email, $theme)}
           title={$t('nav.rakazo')}
           class="flex-1 min-h-0 w-full border-0 {$showSidebar ? '' : 'pt-14'}"
+          style="background: var(--quip-bg)"
           class:hidden={!onRakazo}
           allow="microphone; camera; clipboard-read; clipboard-write; fullscreen; autoplay; display-capture"
         ></iframe>

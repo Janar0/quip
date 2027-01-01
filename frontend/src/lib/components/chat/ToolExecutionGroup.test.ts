@@ -6,7 +6,7 @@ import type { ToolExecution } from '$lib/stores/sandbox';
 afterEach(cleanup);
 
 describe('ToolExecutionGroup', () => {
-  it('renders a single execution directly without a group wrapper', () => {
+  it('renders a single completed execution as a quiet disclosure without green check or card wrapper', () => {
     const executions: ToolExecution[] = [
       {
         id: 'exec-1',
@@ -17,12 +17,15 @@ describe('ToolExecutionGroup', () => {
       },
     ];
 
-    render(ToolExecutionGroup, { props: { executions, chatId: 'chat-1' } });
+    const { container } = render(ToolExecutionGroup, { props: { executions, chatId: 'chat-1' } });
     expect(screen.getByText('tools.writeFile')).toBeTruthy();
     expect(screen.queryByText('tools.steps')).toBeNull();
+    expect(container.querySelector('.quip-activity-quiet')).not.toBeNull();
+    expect(container.querySelector('.quip-activity-card')).toBeNull();
+    expect(container.querySelector('svg[stroke="var(--quip-success)"]')).toBeNull();
   });
 
-  it('batches consecutive tools into one collapsible summary preferring non-skill labels', async () => {
+  it('batches consecutive tools into one quiet collapsible summary preferring non-skill labels', async () => {
     const executions: ToolExecution[] = [
       {
         id: 'exec-skill',
@@ -40,7 +43,10 @@ describe('ToolExecutionGroup', () => {
       },
     ];
 
-    render(ToolExecutionGroup, { props: { executions, chatId: 'chat-1' } });
+    const { container } = render(ToolExecutionGroup, { props: { executions, chatId: 'chat-1' } });
+    expect(container.querySelector('.quip-activity-quiet')).not.toBeNull();
+    expect(container.querySelector('.quip-activity-card')).toBeNull();
+    expect(container.querySelector('svg[stroke="var(--quip-success)"]')).toBeNull();
 
     const groupBtn = screen.getByRole('button', { name: /tools\.steps/ });
     expect(groupBtn.getAttribute('aria-expanded')).toBe('false');

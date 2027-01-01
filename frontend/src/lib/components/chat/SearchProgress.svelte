@@ -81,10 +81,10 @@
   );
 </script>
 
-<div class="quip-activity-card mb-3">
+<div class="quip-activity-quiet mb-2">
   <button
     type="button"
-    class="quip-activity-header cursor-pointer"
+    class="quip-activity-quiet-trigger"
     aria-expanded={expanded}
     onclick={() => (manualExpanded = !expanded)}
   >
@@ -92,29 +92,29 @@
       {#if !allDone}
         <span class="spinner-ring" style="width: 10px; height: 10px; border-width: 1.5px"></span>
       {:else if hasError}
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
       {:else if hasPartial}
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-warning)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-warning)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
       {:else}
-        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+        <svg class="w-3.5 h-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
       {/if}
     </span>
 
-    <span class="flex-1 min-w-0 truncate text-[12px] text-foreground/90 font-medium">
+    <span class="min-w-0 truncate text-[12.5px]">
       {#if !allDone}
         {$t('search.searching')}
       {:else}
-        {$t('search.searched')}{totalResults ? ` — ${totalResults} ${$t('search.results')}` : ''}
+        {$t('search.searched')}{totalResults ? ` · ${totalResults} ${$t('search.results')}` : ''}
       {/if}
     </span>
 
     {#if executions.length > 1}
-      <span class="quip-activity-badge">{executions.length}</span>
+      <span class="text-[11px] text-subtle shrink-0">({executions.length})</span>
     {/if}
 
     <svg
-      class="w-3 h-3 flex-shrink-0 opacity-45"
-      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+      class="w-[13px] h-[13px] flex-shrink-0 opacity-60"
+      viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
       style="transition: transform var(--quip-d-2) var(--quip-ease-out); transform: rotate({expanded ? 90 : 0}deg)"
     >
       <path d="M9 5l7 7-7 7" />
@@ -126,8 +126,8 @@
     use:untilFound={{ open: bodyOpen, onReveal: () => (manualExpanded = true) }}
   >
     <div class="quip-disclosure-inner">
-      <div class="quip-activity-body space-y-2">
-        <div class="quip-activity-timeline space-y-1">
+      <div class="quip-activity-quiet-body space-y-2 pb-1">
+        <div class="space-y-1">
           {#each executions as exec (exec.id)}
             <div
               class="flex items-center gap-1.5 text-[11.5px]"
@@ -137,15 +137,15 @@
               {#if exec.status === 'running'}
                 <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
               {:else if exec.status === 'error'}
-                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                <svg class="w-3 h-3 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
               {:else}
-                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                <svg class="w-3 h-3 flex-shrink-0 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
               {/if}
 
               <span class="truncate text-muted">{stepLabel(exec)}</span>
 
               {#if exec.status !== 'running' && getResults(exec).length > 0}
-                <span class="quip-activity-badge ml-auto">{getResults(exec).length}</span>
+                <span class="text-[11px] text-subtle ml-auto shrink-0">{getResults(exec).length}</span>
               {/if}
             </div>
           {/each}

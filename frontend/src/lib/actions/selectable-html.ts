@@ -14,6 +14,8 @@ export function hasSelectionWithin(node: Node): boolean {
 export function selectableHtml(node: HTMLElement, initialHtml: string) {
   let pending = initialHtml;
   let rendered: string | undefined;
+  let destroyed = false;
+  const resetTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   function flush() {
     if (pending === rendered || hasSelectionWithin(node)) return;
     node.innerHTML = pending;
@@ -25,12 +27,29 @@ export function selectableHtml(node: HTMLElement, initialHtml: string) {
     if (button && node.contains(button)) {
       const code = button.closest('.code-block')?.querySelector('code');
       if (!code) return;
+      const priorTimer = resetTimers.get(button);
+      if (priorTimer) {
+        clearTimeout(priorTimer);
+        resetTimers.delete(button);
+      }
       try {
         await navigator.clipboard.writeText(code.textContent ?? '');
-        button.textContent = 'Copied';
+        if (destroyed) return;
+        button.textContent = get(t)('code.copied');
       } catch {
-        button.textContent = 'Copy failed';
+        if (destroyed) return;
+        button.textContent = get(t)('code.copyFailed');
       }
+      const existingTimer = resetTimers.get(button);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        resetTimers.delete(button);
+      }
+      const timer = setTimeout(() => {
+        resetTimers.delete(button);
+        if (!destroyed) button.textContent = get(t)('code.copy');
+      }, 2000);
+      resetTimers.set(button, timer);
       return;
     }
 
@@ -80,6 +99,9 @@ export function selectableHtml(node: HTMLElement, initialHtml: string) {
   return {
     update(html: string) { pending = html; flush(); },
     destroy() {
+      destroyed = true;
+      for (const timer of resetTimers.values()) clearTimeout(timer);
+      resetTimers.clear();
       node.ownerDocument.removeEventListener('selectionchange', flush);
       node.removeEventListener('click', handleClick);
       node.removeEventListener('error', handleError, true);

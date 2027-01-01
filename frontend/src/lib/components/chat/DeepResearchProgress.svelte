@@ -92,7 +92,7 @@
         {:else if isError}
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-error)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         {:else}
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+          <svg class="w-3.5 h-3.5 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
         {/if}
       </span>
 
@@ -136,7 +136,7 @@
                 {#if isActive}
                   <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
                 {:else}
-                  <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                  <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 {/if}
                 <span>{$t('research.decomposing')}</span>
               </div>
@@ -148,7 +148,7 @@
                     {#if isActive}
                       <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
                     {:else}
-                      <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                      <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                     {/if}
                     <span class="truncate">{query}</span>
                   </div>
@@ -162,7 +162,7 @@
 
             {:else if step.phase === 'search_complete'}
               <div class="flex items-center gap-1.5 text-[11.5px] text-subtle">
-                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 <span>{$t('research.sourcesFound', { values: { count: step.sources_found ?? 0 } })}</span>
               </div>
 
@@ -171,7 +171,7 @@
                 {#if isActive}
                   <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
                 {:else}
-                  <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                  <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 {/if}
                 <span>
                   {$t('research.reading')}{step.urls_reading?.length ? ` (${step.urls_reading.length})` : ''}
@@ -187,7 +187,7 @@
 
             {:else if step.phase === 'read_complete'}
               <div class="flex items-center gap-1.5 text-[11.5px] text-subtle">
-                <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 <span>{$t('research.pagesRead', { values: { count: step.urls_read ?? 0 } })}</span>
               </div>
 
@@ -196,7 +196,7 @@
                 {#if isRunning}
                   <span class="spinner-ring flex-shrink-0" style="width: 9px; height: 9px; border-width: 1.5px"></span>
                 {:else}
-                  <svg class="w-2.5 h-2.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="var(--quip-success)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                  <svg class="w-2.5 h-2.5 flex-shrink-0 text-muted opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
                 {/if}
                 <span>{$t('research.synthesizing')}</span>
               </div>
